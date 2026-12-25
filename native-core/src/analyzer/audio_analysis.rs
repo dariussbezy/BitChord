@@ -921,13 +921,17 @@ pub(crate) fn analyze_audio(
         70.0,
     );
 
-    // Downsample to at most 240 points and scale against the track reference.
-    let curve_stride = ((envelope.levels.len() + 239) / 240).max(1);
+    // At most 900 points, about four a second for a song: enough to tell a bar
+    // from the next. Each is the level of its whole stretch, not of the one
+    // moment it falls on. Scaled against the track reference.
+    let curve_stride = envelope.levels.len().div_ceil(900).max(1);
     let mut index = 0usize;
     while index < envelope.levels.len() {
         let time = index as f64 * envelope.window_seconds;
+        let stretch = &envelope.levels[index..(index + curve_stride).min(envelope.levels.len())];
+        let level = (stretch.iter().map(|v| v * v).sum::<f64>() / stretch.len() as f64).sqrt();
         let norm = clamp(
-            envelope.levels[index] / envelope.reference.max(1e-6),
+            level / envelope.reference.max(1e-6),
             0.0,
             1.5,
         );

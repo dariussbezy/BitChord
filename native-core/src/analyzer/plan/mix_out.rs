@@ -270,6 +270,9 @@ pub(super) fn resolve_mix_out_anchor(outgoing: &Analysis) -> (f64, f64) {
     if end <= 0.0 {
         return (0.0, 0.0);
     }
+    if let Some((_, leave)) = outgoing.leave_over {
+        return (leave, (end - leave).max(0.0));
+    }
     let mut candidates = outgoing.mix_out_candidates.clone();
     if !candidates.iter().any(|c| (c.time - end).abs() < 0.05) {
         candidates.push(audio_analysis::MixCuePoint {

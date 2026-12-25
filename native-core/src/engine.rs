@@ -1247,6 +1247,9 @@ impl PlayerEngine {
         outgoing_headers: Option<std::collections::HashMap<String, String>>,
         incoming_headers: Option<std::collections::HashMap<String, String>>,
         allow_effects: bool,
+        // Whether the outgoing is the track being played: it is then not left
+        // before a moment from where it has got to by the time the plan is made.
+        outgoing_is_playing: bool,
     ) -> TransitionPlanRec {
         let tier = *self.automix_tier.lock().unwrap();
         // Planned at leisure while the song has minutes to go.
@@ -1273,6 +1276,7 @@ impl PlayerEngine {
             phrase_bars,
             loopmix_enabled,
             thread_cap,
+            || if outgoing_is_playing { self.position_ms.load(Ordering::Relaxed) as f64 / 1000.0 + 12.0 } else { 0.0 },
         )
     }
 }

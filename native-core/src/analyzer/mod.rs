@@ -26,7 +26,7 @@ pub(crate) use order::{order as mix_order, parse_camelot, study as study_tempo, 
 pub use models::{analyzer_ready, set_paced};
 pub(crate) use models::InferenceBudget;
 pub use plan::{
-    last_analysis_sources, last_transition_edges, next_energy_dip, plan_pair,
+    seed_sung_lines, last_analysis_sources, last_transition_edges, next_energy_dip, plan_pair,
     plan_pair_with_phrase_bars,
     seed_analysis_overlay, AnalysisOverlay, TransitionEdges,
 };

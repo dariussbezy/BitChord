@@ -58,6 +58,36 @@ pub(super) struct Analysis {
     /// the record of what a stored analysis actually ran on.
     #[serde(default)]
     pub(super) beat_backend: String,
+    /// The stretches of the record a voice was listened for in by the vocal
+    /// model. Elsewhere the mask is the DSP's guess.
+    #[serde(default)]
+    pub(super) voice_windows: Vec<(f64, f64)>,
+    /// The mask follows the record's own lyric: known from end to end.
+    #[serde(default)]
+    pub(super) voice_from_lyric: bool,
+    /// The blend this record is left over, when the pair is best joined
+    /// somewhere else than its end (see `seam`). For one plan only.
+    #[serde(skip)]
+    pub(super) leave_over: Option<(f64, f64)>,
+    /// Where this record is entered, likewise.
+    #[serde(skip)]
+    pub(super) enter_at: Option<f64>,
+}
+
+impl Analysis {
+    /// Whether what the mask says of this moment was heard, not guessed.
+    pub(super) fn hears_voices_at(&self, t: f64) -> bool {
+        self.voice_from_lyric || self.voice_windows.iter().any(|&(a, b)| a <= t && t <= b)
+    }
+
+    /// The same for all of a stretch.
+    pub(super) fn hears_voices(&self, (from, until): (f64, f64)) -> bool {
+        let end = if self.content_end > 0.0 { self.content_end } else { self.duration };
+        let (from, until) = (from.max(0.0), until.min(end));
+        self.voice_from_lyric
+            || until <= from
+            || self.voice_windows.iter().any(|&(a, b)| a <= from + 1.0 && b >= until - 1.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,7 +370,12 @@ pub(super) fn merge_open_unmix_window(analysis: &mut Analysis, mask: &[f32], off
     }
     let hop = vocal::HOP as f64 / vocal::SAMPLE_RATE;
     let last = offset + (mask.len() as f64 - 1.0) * hop;
-    let mut cursor = 0usize;
+    // Every point takes the mean of the frames around it: one frame is a
+    // fortieth of a second, and between two syllables it says nobody sings.
+    let mut sums = Vec::with_capacity(mask.len() + 1);
+    sums.push(0.0f64);
+    for value in mask { sums.push(sums[sums.len() - 1] + *value as f64) }
+    let reach = 0.23;
     for (index, point) in analysis.energy_curve.iter().enumerate() {
         if point.time < offset - 0.5 || point.time > last + 0.5 {
             continue;
@@ -348,17 +383,11 @@ pub(super) fn merge_open_unmix_window(analysis: &mut Analysis, mask: &[f32], off
         if index >= analysis.vocal_activity_mask.len() {
             break;
         }
-        while cursor + 1 < mask.len()
-            && (offset + (cursor as f64 + 1.0) * hop - point.time).abs()
-                < (offset + cursor as f64 * hop - point.time).abs()
-        {
-            cursor += 1;
-        }
-        if cursor < mask.len() {
-            let probability =
-                (mask[cursor] as f64 * if point.energy > 0.25 { 1.0 } else { 0.3 }).clamp(0.0, 1.0);
-            analysis.vocal_activity_mask[index] = probability;
-        }
+        let from = (((point.time - reach - offset) / hop).ceil().max(0.0) as usize).min(mask.len() - 1);
+        let until = (((point.time + reach - offset) / hop).floor().max(0.0) as usize + 1).clamp(from + 1, mask.len());
+        let probability = (sums[until] - sums[from]) / (until - from) as f64;
+        analysis.vocal_activity_mask[index] =
+            (probability * if point.energy > 0.25 { 1.0 } else { 0.3 }).clamp(0.0, 1.0);
     }
 }
 
@@ -385,6 +414,7 @@ pub(super) fn ingest_vocals(
         return;
     };
     merge_open_unmix_window(analysis, &mask, offset);
+    analysis.voice_windows.push((offset, offset + mask.len() as f64 * vocal::HOP as f64 / vocal::SAMPLE_RATE));
 }
 
 /// F-3: the bar grid a plan is phrased on.

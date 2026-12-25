@@ -163,7 +163,8 @@ final class MixPreviewer {
                 albumSequential: job.album, crossfadeSeconds: job.crossfade,
                 outgoingDurationSeconds: job.fromSeconds, incomingDurationSeconds: job.intoSeconds,
                 outgoingHeaders: job.from.headers, incomingHeaders: job.into.headers,
-                allowEffects: job.effects
+                allowEffects: job.effects,
+                outgoingIsPlaying: false
             )
             let plan = constrainAutomixPlanForSources(
                 plan: raw, outgoingSource: job.from.source, incomingSource: job.into.source,

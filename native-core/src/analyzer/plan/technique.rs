@@ -539,6 +539,10 @@ pub(super) fn technique_plan(
         } else {
             entry
         }
+    } else if incoming.enter_at.is_some() {
+        // The blend was made longer at its front for the technique: what the
+        // incoming arrives at stays where it was meant to.
+        (blend_cue - (blend_fade - analysed_fade).max(0.0)).max(incoming.audible_start_time.max(0.0))
     } else {
         blend_cue
     };

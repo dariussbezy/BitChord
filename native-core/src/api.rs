@@ -71,6 +71,7 @@ pub(super) fn plan_automix_impl_with_tier(
         0,
         true,
         None,
+        || 0.0,
     )
 }
 
@@ -90,6 +91,7 @@ pub(super) fn plan_automix_impl_with_tier_and_phrase_bars(
     phrase_bars: u32,
     loopmix_enabled: bool,
     thread_cap: Option<u32>,
+    heard_until: impl Fn() -> f64,
 ) -> TransitionPlanRec {
     // The governor's cap clamps below the user's tier, never above it.
     let effective_threads = thread_cap.map_or(tier.inference_threads(), |cap| {
@@ -116,6 +118,7 @@ pub(super) fn plan_automix_impl_with_tier_and_phrase_bars(
         allow_effects,
         phrase_bars,
         loopmix_enabled,
+        heard_until,
         |path, start, dur, mono| {
             let headers = if path == outgoing {
                 outgoing_headers
@@ -296,6 +299,14 @@ pub fn fit_lyrics(
         line_offsets_ms: fit.line_offsets_ms,
         rests: fit.rests.iter().map(|&(start_ms, end_ms)| LyricRestRec { start_ms, end_ms }).collect(),
     })
+}
+
+/// Tells Automix when somebody sings in the file at `path`, from its timed
+/// lyric: the seconds each line begins and ends, by turns. Two voices are then
+/// kept apart, and no line is cut, without listening for them.
+#[uniffi::export]
+pub fn seed_automix_lyric(path: String, sung_seconds: Vec<f64>) {
+    crate::analyzer::seed_sung_lines(&path, sung_seconds);
 }
 
 /// Seed an external analysis overlay (e.g. Music Understanding) for `path`.

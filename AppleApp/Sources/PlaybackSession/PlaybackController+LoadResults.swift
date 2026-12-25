@@ -285,7 +285,8 @@ extension PlaybackController {
                 outgoingPath: next.source, incomingPath: file, outgoingText: nextText, incomingText: text,
                 albumSequential: false, crossfadeSeconds: 0,
                 outgoingDurationSeconds: nextDuration, incomingDurationSeconds: length,
-                outgoingHeaders: next.headers, incomingHeaders: [:], allowEffects: false
+                outgoingHeaders: next.headers, incomingHeaders: [:], allowEffects: false,
+                outgoingIsPlaying: false
             )
         }
         MemoryRelief.soon()
@@ -653,6 +654,11 @@ extension PlaybackController {
                     let allowEffects = self.pacing.allowsEffect(for: transitionPair)
                     let incomingSource = resolved.source
                     let incomingHeaders = resolved.headers
+                    let nextSource = resolved.source
+                    await MainActor.run {
+                        Self.seedSungLines(of: outgoingId, at: currentSource)
+                        Self.seedSungLines(of: nextId, at: nextSource)
+                    }
                     let rawPlan = await AnalysisTurns.take {
                         engine.planAutomix(
                             outgoingPath: currentSource,
@@ -665,7 +671,8 @@ extension PlaybackController {
                             incomingDurationSeconds: incomingDuration,
                             outgoingHeaders: currentSourceHeaders,
                             incomingHeaders: incomingHeaders,
-                            allowEffects: allowEffects
+                            allowEffects: allowEffects,
+                            outgoingIsPlaying: true
                         )
                     }
                     // Each plan decodes both tracks whole; hand those pages back now

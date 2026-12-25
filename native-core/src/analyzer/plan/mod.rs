@@ -8,6 +8,7 @@ mod cue;
 mod edges;
 mod key;
 mod mix_out;
+mod seam;
 mod technique;
 mod vocal_overlap;
 mod wsola;
@@ -16,7 +17,7 @@ mod wsola;
 mod tests;
 
 pub(crate) use cache::clear_analysis_cache;
-pub use cache::{last_analysis_sources, next_energy_dip, seed_analysis_overlay, AnalysisOverlay};
+pub use cache::{last_analysis_sources, next_energy_dip, seed_analysis_overlay, seed_sung_lines, AnalysisOverlay};
 pub use cue::{last_transition_edges, TransitionEdges};
 pub(crate) use cache::{cached_analysis_info, cached_beat_at, CachedAnalysisInfo};
 
@@ -37,7 +38,7 @@ use crate::mixer::{TransitionPlan, TransitionStyle};
 
 use analysis::Analysis;
 use bridge::apply_bridge;
-use cache::{analyze_cached, last_sources};
+use cache::{analyze_cached, last_sources, with_lyric};
 use choose::plan_from_with_phrase_bars;
 use cue::{bound_cue, record_transition_edges};
 use edges::respect_music_edges;
@@ -60,7 +61,7 @@ const MAX_BEATMATCH_STRETCH: f64 = 0.02;
 /// A LoopMix holds two loops together for bars on end while the incoming walks
 /// home, so its records have to agree closer still.
 const MAX_LOOPMIX_STRETCH: f64 = 0.01;
-const VOCAL_ACTIVE_THRESHOLD: f64 = 0.6;
+pub(super) const VOCAL_ACTIVE_THRESHOLD: f64 = 0.6;
 const FILTER_SWEEP: f64 = 1.0;
 const AUTO_TRANSITION_MAX_BEATS: f64 = 16.0;
 const AUTO_TRANSITION_MAX_SECONDS: f64 = 12.0;
@@ -197,6 +198,7 @@ pub fn plan_pair(
         allow_effects,
         0,
         true,
+        || 0.0,
         decode,
         duration_of,
     )
@@ -216,6 +218,7 @@ pub fn plan_pair_with_phrase_bars(
     allow_effects: bool,
     phrase_bars: u32,
     loopmix_enabled: bool,
+    heard_until: impl Fn() -> f64,
     decode: impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)>,
     duration_of: impl Fn(&str) -> f64,
 ) -> TransitionPlan {
@@ -303,16 +306,92 @@ pub fn plan_pair_with_phrase_bars(
 
     // The most ambitious move: a beat-matched, harmonically-compatible pair gets
     // a WSOLA phrase-switch before the adaptive overlap (upstream `phraseSwitch`).
-    let mut plan =
-        phrase_switch(&out, &inc).unwrap_or_else(|| {
-            plan_from_with_phrase_bars(&out, &inc, fade, allow_effects, phrase_bars, loopmix_enabled)
+    let finished = |out: &Analysis, inc: &Analysis, mut plan: TransitionPlan| {
+        respect_music_edges(out, inc, &mut plan);
+        bound_cue(inc, &mut plan);
+        apply_bridge(out, &mut plan);
+        plan
+    };
+    // An effect that would leave a hole gives way to a blend that does not.
+    let shaped = |out: &Analysis, inc: &Analysis| {
+        let plan = plan_from_with_phrase_bars(out, inc, fade, allow_effects, phrase_bars, loopmix_enabled);
+        if plan.effect_seconds <= 0.0 {
+            return plan;
+        }
+        let blend = plan_from_with_phrase_bars(out, inc, fade, false, phrase_bars, loopmix_enabled);
+        match (seam::hollow(out, inc, &plan), seam::hollow(out, inc, &blend)) {
+            (Some(effect), Some(plain)) if effect > 0.25 && effect > plain + 0.1 => blend,
+            _ => plan,
+        }
+    };
+    let ordinary = |out: &Analysis, inc: &Analysis| {
+        finished(out, inc, phrase_switch(out, inc).unwrap_or_else(|| shaped(out, inc)))
+    };
+    let (mut out, mut inc) = (with_lyric(outgoing_path, out), with_lyric(incoming_path, inc));
+    let mut plan = ordinary(&out, &inc);
+    // An album's songs follow each other as they were put together.
+    if !album_sequential {
+        let mut found = seam::compare(&out, &inc, &plan, heard_until());
+        // Voices decide most of it, and most of a record was only guessed at:
+        // they are listened for where it matters, and the pair compared again.
+        for _ in 0..if skip_vocals { 0 } else { MAX_VOICE_CHECKS } {
+            let Some(compared) = found else { break };
+            let (leaving, entering) = compared.unheard(&out, &inc);
+            if leaving.is_empty() && entering.is_empty() { break }
+            let known = out.voice_windows.len() + inc.voice_windows.len();
+            for window in leaving { out = listen_for_voices(&out, outgoing_path, window, &decode) }
+            for window in entering { inc = listen_for_voices(&inc, incoming_path, window, &decode) }
+            if out.voice_windows.len() + inc.voice_windows.len() == known { break }
+            plan = ordinary(&out, &inc);
+            found = seam::compare(&out, &inc, &plan, heard_until());
+        }
+        let better = found.and_then(|compared| {
+            let (leaving, entering) = compared.unheard(&out, &inc);
+            compared.better(leaving.is_empty() && entering.is_empty())
         });
-    respect_music_edges(&out, &inc, &mut plan);
-    bound_cue(&inc, &mut plan);
-    apply_bridge(&out, &mut plan);
+        if let Some(seam) = better {
+            let (mut leaving, mut entered) = (Analysis::clone(&out), Analysis::clone(&inc));
+            leaving.leave_over = Some((seam.start, seam.end));
+            entered.enter_at = Some(seam.entry);
+            plan = finished(&leaving, &entered, shaped(&leaving, &entered));
+            plan.reason = format!(
+                "joined where they fit best, {:.0}s before the end and {:.0}s in; {}",
+                (edges::content_end_of(&out) - plan.transition_end_seconds).max(0.0), plan.cue_seconds, plan.reason
+            );
+        }
+    }
     record_transition_edges(&out, &inc, &plan);
     log_plan(&out, &inc, &plan, tier_label);
     plan
+}
+
+/// How many times the voices around a pair's joins are listened to.
+const MAX_VOICE_CHECKS: usize = 4;
+
+/// The analysis with the vocal model's answer for `window` in it, kept for the
+/// next plan of the same record.
+fn listen_for_voices(
+    analysis: &std::sync::Arc<Analysis>,
+    path: &str,
+    window: (f64, f64),
+    decode: &impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)>,
+) -> std::sync::Arc<Analysis> {
+    if analysis.hears_voices(window) {
+        return analysis.clone();
+    }
+    let length = vocal::MAX_WINDOW_SECONDS;
+    let middle = (window.0 + window.1) / 2.0;
+    let latest = (edges::content_end_of(analysis) - length).max(0.0);
+    let mut heard = Analysis::clone(analysis);
+    let from = (middle - length / 2.0).clamp(0.0, latest);
+    analysis::ingest_vocals(&mut heard, path, from, length, decode);
+    if heard.voice_windows.len() == analysis.voice_windows.len() {
+        // No model, or nothing to read: not asked again for this plan.
+        return analysis.clone();
+    }
+    let heard = std::sync::Arc::new(heard);
+    cache::analysis_cache::update(path, analysis, heard.clone());
+    heard
 }
 
 /// One line per planned transition, with the evidence that produced it.

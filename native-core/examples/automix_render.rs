@@ -12,6 +12,8 @@
 //! measured) on the same transition. `AUTOMIX_START=<seconds>` fixes where the
 //! render starts in the outgoing track, so renders line up sample for sample.
 //!
+//! `AUTOMIX_BEATS` and `AUTOMIX_VOICES` name the two models.
+//!
 //! `--score-dir` expects pairs named `NN-out.*` / `NN-in.*` (same stem prefix)
 //! and prints a Smoothness Index line per pair without rendering audio.
 
@@ -298,6 +300,11 @@ fn score_dir(dir: &Path) {
 }
 
 fn main() {
+    // The models the app downloads, when they are at hand: plans are those of a
+    // phone that has them.
+    if let (Ok(beats), Ok(voices)) = (std::env::var("AUTOMIX_BEATS"), std::env::var("AUTOMIX_VOICES")) {
+        eprintln!("models {}", native_core::configure_analyzer(beats, voices));
+    }
     env_logger::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--score-only") {
@@ -377,6 +384,7 @@ fn main() {
                 Arc::new(AtomicBool::new(false)),
                 Arc::new(AtomicBool::new(false)),
                 Arc::new(Mutex::new(NerdSnapshot::default())),
+                Arc::new(native_core::mixer::MixStateCell::new()),
             )
         }
     });

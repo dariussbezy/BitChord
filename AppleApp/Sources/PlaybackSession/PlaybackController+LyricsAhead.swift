@@ -151,6 +151,28 @@ extension PlaybackController {
         }
     }
 
+    /// Tells Automix when a song's lines are sung, once its lyric has been timed
+    /// against the very recording: a mix then keeps two voices apart and cuts no
+    /// line, without listening for them again.
+    static func seedSungLines(of id: String?, at source: String) {
+        guard let id, source.hasPrefix("/"),
+              let done = LyricsAlignmentCache.finished(for: id, settings: lyricsSettings(for: id)),
+              done.coverage.total == 0 || done.coverage.fraction >= 0.7 else { return }
+        var sung: [Double] = []
+        for line in done.lines where !line.isGap {
+            guard let first = line.words.first?.startMs, let last = line.words.last?.endMs, last > first else { continue }
+            let from = Double(first) / 1000, until = Double(last) / 1000
+            // Lines of two voices can overlap: they are one stretch of singing.
+            if let open = sung.last, from <= open + 0.3 {
+                sung[sung.count - 1] = max(open, until)
+            } else {
+                sung += [from, until]
+            }
+        }
+        guard sung.count >= 16 else { return }
+        seedAutomixLyric(path: source, sungSeconds: sung)
+    }
+
     /// Word timing was switched on or off, or its model has just arrived or gone:
     /// the song playing is timed the way it is now.
     func lyricsTimingChanged() {

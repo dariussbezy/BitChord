@@ -83,6 +83,7 @@ private struct LyricDeck<Page: View>: View {
             .contentTransition(.identity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.black)
+            .clipped()
     }
 }
 

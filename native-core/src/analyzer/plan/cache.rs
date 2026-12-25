@@ -36,7 +36,7 @@ pub(super) mod analysis_cache {
     /// less than holding it. Each entry is tens to hundreds of kilobytes.
     const CAPACITY: usize = 6;
     const DISK_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
-    const SCHEMA_VERSION: u32 = 3;
+    const SCHEMA_VERSION: u32 = 4;
     /// Seconds two reported lengths of one file may differ by.
     const DURATION_SLACK: f64 = 2.0;
 
@@ -322,6 +322,19 @@ pub(super) mod analysis_cache {
             drop(guard);
             return analysis;
         }
+    }
+
+    /// Puts a fuller analysis of a record in the place of `old`.
+    pub(crate) fn update(path: &str, old: &Arc<Analysis>, new: Arc<Analysis>) {
+        let key = {
+            let mut guard = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(key) = guard.entries.iter()
+                .find(|(key, value)| key.0 == path && Arc::ptr_eq(value, old))
+                .map(|(key, _)| key.clone()) else { return };
+            guard.entries.insert(key.clone(), new.clone());
+            key
+        };
+        write_disk(&key, &new);
     }
 
     pub(crate) fn invalidate(path: &str) {
@@ -663,6 +676,65 @@ pub(super) mod last_sources {
     pub(crate) fn get() -> (String, String) {
         pair().lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
+}
+
+/// The lines of records whose timed lyric the host knows. Apart from the
+/// overlays: an analysis is as good with them as without, so knowing them never
+/// has a record analysed again.
+mod lyrics {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    static KNOWN: Mutex<VecDeque<(String, Vec<f64>)>> = Mutex::new(VecDeque::new());
+
+    pub(super) fn put(path: &str, sung: Vec<f64>) {
+        let mut known = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+        known.retain(|(key, _)| key != path);
+        known.push_back((path.to_string(), sung));
+        if known.len() > 8 { known.pop_front(); }
+    }
+
+    pub(super) fn get(path: &str) -> Option<Vec<f64>> {
+        let known = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+        known.iter().find(|(key, _)| key == path).map(|(_, sung)| sung.clone())
+    }
+}
+
+/// Tells the planner when somebody sings in the file at `path`: the seconds a
+/// line begins and ends, by turns, in order.
+pub fn seed_sung_lines(path: &str, sung: Vec<f64>) {
+    lyrics::put(path.strip_prefix("file://").unwrap_or(path), sung);
+}
+
+/// The analysis with the record's own lyric in it, when there is one.
+pub(super) fn with_lyric(path: &str, analysis: Arc<Analysis>) -> Arc<Analysis> {
+    let Some(sung) = lyrics::get(path.strip_prefix("file://").unwrap_or(path)) else { return analysis };
+    let mut known = Analysis::clone(&analysis);
+    follow_lyric(&mut known, &sung);
+    Arc::new(known)
+}
+
+/// Writes the lines of a timed lyric over the vocal mask.
+///
+/// A line is sung where the lyric has it. Between lines there may still be
+/// voices nobody wrote down, so there the mask is only held down, and it stands
+/// where the vocal model has listened.
+fn follow_lyric(analysis: &mut Analysis, sung: &[f64]) {
+    if analysis.vocal_activity_mask.len() != analysis.energy_curve.len() { return }
+    let mut lines = sung.chunks_exact(2).filter(|l| l[1] > l[0]).peekable();
+    if lines.peek().is_none() { return }
+    for (point, value) in analysis.energy_curve.iter().zip(&mut analysis.vocal_activity_mask) {
+        while lines.peek().is_some_and(|line| line[1] < point.time) { lines.next(); }
+        let inside = lines.peek().is_some_and(|line| line[0] <= point.time);
+        let heard = analysis.voice_windows.iter().any(|w| w.0 <= point.time && point.time <= w.1);
+        *value = match (inside, heard) {
+            (true, true) => value.max(0.7),
+            (true, false) => 0.9,
+            (false, true) => *value,
+            (false, false) => value.min(0.3),
+        };
+    }
+    analysis.voice_from_lyric = true;
 }
 
 pub(super) fn apply_overlay(analysis: &mut Analysis, overlay: &AnalysisOverlay) {

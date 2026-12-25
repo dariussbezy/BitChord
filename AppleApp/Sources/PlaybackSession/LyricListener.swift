@@ -1,5 +1,8 @@
 import CoreML
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 /// Runs the lyric model over a song: how much each 20 ms sounds like each of
 /// the lyric's letters.
@@ -151,6 +154,20 @@ actor LyricListener {
                 queue = left.filter { $0 >= here } + left.filter { $0 < here }
                 first = here
             }
+            // Back where the song was heard before: what is known there is enough.
+            if !whole, playhead != nil, !served(now), parts[here] != nil {
+                var low = here, high = here
+                while low > 0, parts[low - 1] != nil { low -= 1 }
+                while high + 1 < count, parts[high + 1] != nil { high += 1 }
+                let known = low * Self.step..<min(seconds, (high + 1) * Self.step)
+                if known != given {
+                    given = known
+                    first = low
+                    let heard = parts[low...high].reduce(into: Data()) { $0.append($1 ?? Data()) }
+                    await soFar(Hearing(values: heard, columns: columns.count), known)
+                    continue
+                }
+            }
             if !whole, playhead != nil, !served(now), Int(now) - here * Self.step >= 6,
                seconds - Int(now) > 8, needsAudio(here, columns: columns, song: song, seconds: seconds) {
                 let from = Int(now) - 3
@@ -167,6 +184,12 @@ actor LyricListener {
             // never heard at all.
             if playhead != nil, Self.warm, queue[0] > here + 1 || queue[0] > here && now + 20 < Double(given.upperBound) {
                 try? await Task.sleep(for: .seconds(2))
+                continue
+            }
+            // What the listener has gone past is for the next time the song
+            // plays. It waits for a phone that is cool.
+            if playhead != nil, !whole, Self.warm, queue[0] < here - 1 {
+                try? await Task.sleep(for: .seconds(4))
                 continue
             }
             let window = queue.removeFirst()
@@ -211,10 +234,31 @@ actor LyricListener {
             if !MusicUnderstandingAnalyzer.isBackgrounded {
                 guard warm else { break }
                 if await playerShown() { break }
+                try? await Task.sleep(for: .seconds(0.5))
+            } else {
+                await comeBack()
             }
-            try? await Task.sleep(for: .seconds(1))
         }
         return !Task.isCancelled
+    }
+
+    /// Until the app is opened again: its words are wanted at once then, not
+    /// when a clock next looks.
+    private static func comeBack() async {
+        #if os(iOS)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) { return }
+            }
+            group.addTask { try? await Task.sleep(for: .seconds(20)) }
+            await group.next()
+            group.cancelAll()
+        }
+        // The scene says so a moment after the app does.
+        try? await Task.sleep(for: .seconds(0.05))
+        #else
+        try? await Task.sleep(for: .seconds(1))
+        #endif
     }
 
     @MainActor

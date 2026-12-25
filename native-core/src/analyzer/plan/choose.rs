@@ -491,7 +491,8 @@ pub(super) fn plan_from_with_phrase_bars(
     // A loop repeats the handover, so keep the normal tempo, vocal and key
     // safeguards and respect the session's effect budget. The host's LoopMix
     // switch gates this technique alone; every other effect is unaffected.
-    if allow_effects && loopmix_enabled && same_beat && long && matches!(tier, Tier::Beatmatched)
+    let seam = outgoing.leave_over.filter(|_| incoming.enter_at.is_some());
+    if seam.is_none() && allow_effects && loopmix_enabled && same_beat && long && matches!(tier, Tier::Beatmatched)
         && key_distance.is_none_or(|d| d <= 4)
         && outgoing.beat_confidence >= 0.5 && incoming.beat_confidence >= 0.5
     {
@@ -614,7 +615,12 @@ pub(super) fn plan_from_with_phrase_bars(
         );
         realized_window(mix_end, start, actual, min_overlap)
     };
-    let cue = cue_for(entry, handoff, fade_seconds, playback_rate);
+    // A join looked for bar by bar is taken as it was found.
+    let (transition_start, fade_seconds, cue) = match seam {
+        Some((start, end)) => (start, end - start, entry),
+        None => (transition_start, fade_seconds, cue_for(entry, handoff, fade_seconds, playback_rate)),
+    };
+    let overlap_beats = if seam.is_some() { (fade_seconds / beat_seconds).round() } else { overlap_beats };
 
     let incoming_beat_seconds = if in_bpm > 0.0 { 60.0 / in_bpm } else { 0.5 };
     let bass_swap_fraction = if beatmatched_blend {
@@ -703,7 +709,7 @@ pub(super) fn plan_from_with_phrase_bars(
             return plan;
         }
     }
-    if !key_clash && tempo_gap > 0.07 && falls_away(out_busy, in_busy) {
+    if seam.is_none() && !key_clash && tempo_gap > 0.07 && falls_away(out_busy, in_busy) {
         // The tempo gap is the only reason an effect was on the table, and the
         // outgoing record falls away: cross over where it does, for as long as
         // it takes, at the rate the record already plays. Both sides busy is

@@ -80,6 +80,9 @@ pub(super) fn record_transition_edges(
 /// `overlap` before that, and [`cue_for`] keeps the result within eight
 /// seconds of this entry.
 pub(super) fn incoming_entry(analysis: &Analysis) -> f64 {
+    if let Some(entry) = analysis.enter_at {
+        return entry;
+    }
     let top = top_of_record(analysis);
     intro_lead_in(analysis, top).unwrap_or(top)
 }

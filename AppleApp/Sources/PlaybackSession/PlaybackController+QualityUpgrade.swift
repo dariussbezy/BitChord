@@ -427,7 +427,8 @@ extension PlaybackController {
                 outgoingHeaders: outgoingHeaders,
                 // The queued replacement is a local file by this point.
                 incomingHeaders: [:],
-                allowEffects: allowEffects
+                allowEffects: allowEffects,
+                outgoingIsPlaying: true
             )
         }
         let target = await MainActor.run { () -> (PlaybackLoadSubmissionGate, UInt64)? in

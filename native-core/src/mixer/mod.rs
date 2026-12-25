@@ -133,11 +133,11 @@ const MIN_INCOMING_CLEARANCE_S: f64 = 5.0;
 /// every cue inside [`max_mix_in_depth`]; the mixer restates it, so a plan that
 /// somehow arrives too deep is caught before it reaches `seek_seconds`.
 ///
-/// The seconds leave room for a long instrumental intro to be entered at the
-/// phrase that leads into the voice, and the fraction keeps a short record from
-/// losing a real share of itself.
-const MAX_MIX_IN_SECONDS: f64 = 32.0;
-const MAX_MIX_IN_FRACTION: f64 = 0.15;
+/// The seconds leave room for a record to be entered where it really begins,
+/// which can be most of a minute in (`analyzer::plan::seam`), and the fraction
+/// keeps a short one from losing a real share of itself.
+const MAX_MIX_IN_SECONDS: f64 = 80.0;
+const MAX_MIX_IN_FRACTION: f64 = 0.35;
 
 /// The deepest a planned mix-in may open a track of `duration` seconds.
 pub(crate) fn max_mix_in_depth(duration: f64) -> f64 {

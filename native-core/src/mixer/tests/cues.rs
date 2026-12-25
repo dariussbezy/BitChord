@@ -12,7 +12,7 @@ fn cue_in_the_outro_starts_at_zero() {
     assert_eq!(clamp_start_seconds(8.0, 0.0), 8.0);
 }
 
-/// A plan cannot talk the decoder into starting a record a minute in.
+/// A plan cannot talk the decoder into starting a record in its second half.
 ///
 /// Regression-shaped, and deliberately redundant with the planner's own
 /// bounds: the reason the deep cue reached the decoder at all is that every
@@ -21,12 +21,14 @@ fn cue_in_the_outro_starts_at_zero() {
 #[test]
 fn a_planned_mix_in_cannot_reach_past_the_depth_bound() {
     let planned = TransitionPlan {
-        cue_seconds: 45.0,
+        cue_seconds: 90.0,
         ..TransitionPlan::default()
     };
-    // The shape of the original bug: a plan asking to start a minute in.
-    assert_eq!(bound_mix_in_depth(45.0, &planned, 210.0), 0.0);
-    assert_eq!(bound_mix_in_depth(48.0, &planned, 210.0), 0.0);
+    // The shape of the original bug: a plan asking for the middle of a record.
+    assert_eq!(bound_mix_in_depth(90.0, &planned, 210.0), 0.0);
+    assert_eq!(bound_mix_in_depth(75.0, &planned, 210.0), 0.0);
+    // Entered where it really begins, forty seconds in, it may be.
+    assert_eq!(bound_mix_in_depth(40.0, &planned_at(40.0), 210.0), 40.0);
     // A legal mix-in passes untouched, on either bound.
     let legal = TransitionPlan {
         cue_seconds: 6.0,
@@ -37,12 +39,12 @@ fn a_planned_mix_in_cannot_reach_past_the_depth_bound() {
     // The phrase before the voice, past a long intro.
     assert_eq!(bound_mix_in_depth(22.0, &planned_at(22.0), 210.0), 22.0);
     // The fraction is a floor for short material, not a ceiling for long:
-    // twelve seconds is a fifth of a one-minute clip and very little of a
+    // thirty seconds is half of a one-minute clip and very little of a
     // four-minute song.
-    let twelve = planned_at(12.0);
-    assert_eq!(bound_mix_in_depth(12.0, &twelve, 240.0), 12.0);
-    assert_eq!(bound_mix_in_depth(12.0, &twelve, 60.0), 0.0);
-    assert_eq!(bound_mix_in_depth(3.5, &twelve, 60.0), 3.5);
+    let thirty = planned_at(30.0);
+    assert_eq!(bound_mix_in_depth(30.0, &thirty, 240.0), 30.0);
+    assert_eq!(bound_mix_in_depth(30.0, &thirty, 60.0), 0.0);
+    assert_eq!(bound_mix_in_depth(3.5, &thirty, 60.0), 3.5);
 }
 
 /// ...and a resume seek is none of its business.

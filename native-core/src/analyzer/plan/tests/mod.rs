@@ -31,6 +31,7 @@ mod grid;
 mod intros;
 mod keys;
 mod mix_out;
+mod seam;
 mod techniques;
 mod tempo;
 mod vocals;
