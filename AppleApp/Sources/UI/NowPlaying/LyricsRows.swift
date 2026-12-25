@@ -481,6 +481,8 @@ struct LyricRowView: View, Equatable {
     let duet: Bool
     let picked: Bool
     let picking: Bool
+    /// The line is on repeat.
+    let looped: Bool
     let tapMode: LyricTapMode
     let offsetMs: Int32
     let clock: LyricsClock
@@ -491,7 +493,7 @@ struct LyricRowView: View, Equatable {
     static func == (lhs: LyricRowView, rhs: LyricRowView) -> Bool {
         lhs.row.id == rhs.row.id && lhs.document == rhs.document && lhs.sub == rhs.sub && lhs.active == rhs.active &&
             lhs.look == rhs.look && lhs.fontSize == rhs.fontSize && lhs.duet == rhs.duet &&
-            lhs.picked == rhs.picked && lhs.picking == rhs.picking && lhs.tapMode == rhs.tapMode &&
+            lhs.picked == rhs.picked && lhs.picking == rhs.picking && lhs.looped == rhs.looped && lhs.tapMode == rhs.tapMode &&
             lhs.offsetMs == rhs.offsetMs && (!lhs.active || (lhs.clock.playing == rhs.clock.playing && lhs.clock.rate == rhs.clock.rate))
     }
 
@@ -526,7 +528,7 @@ struct LyricRowView: View, Equatable {
         .padding(.horizontal, LyricStyle.rowInset)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.white.opacity(picked ? 0.16 : (picking ? 0.05 : 0)))
+                .fill(.white.opacity(picked ? 0.16 : looped ? 0.1 : picking ? 0.05 : 0))
         )
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture(coordinateSpace: .named(LyricStyle.page), perform: onTap)

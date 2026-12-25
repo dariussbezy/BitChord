@@ -170,6 +170,11 @@ final class PlaybackController {
     var playbackContextRevision: UInt64 = 0
     @ObservationIgnored var contextWindowEntries: [QueueEntry] = []
     @ObservationIgnored var contextWindowCursor = 0
+    /// The listener had the list put in order of tempo and key. AutoMix's own
+    /// reordering leaves it alone until the list or its mode changes.
+    @ObservationIgnored var tempoOrdered = false
+    /// Plays the mix between two queued songs ahead of time.
+    let mixPreviewer = MixPreviewer()
     @ObservationIgnored var contextWindowBaseIndex = 0
     @ObservationIgnored var contextWindowInstalling = false
     @ObservationIgnored var contextWindowGeneration: UInt64 = 0
@@ -416,6 +421,9 @@ final class PlaybackController {
     }
     /// Empty when lyrics came from the file itself (EmbeddedLyrics).
     var lyricsSourceLabel: String?
+    /// The line being repeated, if any. Set through `setLyricLoop`.
+    var lyricLoop: LyricLoop?
+    @ObservationIgnored var lyricLoopTask: Task<Void, Never>?
     var lyricsLoading = false
 
     /// Translation and romanisation, and the state the panel's controls read.
@@ -961,6 +969,9 @@ final class PlaybackController {
             Task { @MainActor in
                 guard let self else { return }
                 for event in drainTechnicalEvents() { self.debugLog.record(event) }
+                #if os(iOS)
+                LyricActivityController.shared.tick(self)
+                #endif
                 #if os(macOS)
                 // Runs before the casting guard so DAC volume also leaves when
                 // a cast session starts mid-bit-perfect.

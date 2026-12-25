@@ -106,6 +106,19 @@ struct DetailView: View {
             }
         }
         .refreshable { await load(force: true) }
+        .overlay(alignment: .bottom) {
+            Group {
+                if let progress = TempoSorter.shared.progress {
+                    TempoSortBar(progress: progress)
+                        // Its words are white, whatever the page is.
+                        .environment(\.colorScheme, .dark)
+                        .frame(maxWidth: 520)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                }
+            }
+            .animation(.smooth(duration: 0.3), value: TempoSorter.shared.progress == nil)
+        }
         // Song menus are ephemeral, so the song-info sheet their rows raise is
         // hosted here rather than off a menu item.
         .navigationTitle(scrolledPastHeader ? (page?.title.isEmpty == false ? page!.title : initialTitle) : "")
@@ -670,6 +683,30 @@ struct DetailView: View {
         }
     }
 
+    /// Plays the list in the order that mixes best. The list itself stays as it
+    /// is; only the queue is put in order.
+    private func playByTempo() async {
+        // The whole list, not only the part of it scrolled past so far.
+        var pages = 0
+        while hasMoreSongs, pages < 4, let count = self.page?.songs.count, count < TempoSorter.most {
+            await loadMore()
+            pages += 1
+            if self.page?.songs.count == count { break }
+        }
+        guard let page else { return }
+        let entries = page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) }
+        guard let result = await TempoSorter.shared.order(entries, keepFirst: false),
+              let first = result.order.first else { return }
+        controller.play(
+            entries, at: first, context: page.title, contextID: browseId,
+            shuffleRequested: false, boundedContext: true,
+            continuationToken: handoffContinuation(page), arrangement: result.order
+        )
+        toast.queueNotice(result.unknown == 0
+            ? String(localized: "Playing by tempo and key")
+            : String(localized: "Playing by tempo and key. \(result.unknown) couldn't be measured and come last."))
+    }
+
     /// An artist's overflow: the page's own actions, none of which belong in the
     /// top bar because the bar is about the page and this is about the artist.
     /// A release's overflow: the queue rows upstream's page-level sheet keeps
@@ -690,6 +727,12 @@ struct DetailView: View {
                 toast.queueNotice(String(localized: "Added \(page.songs.count) tracks to the queue"))
             }
             .disabled(page.songs.isEmpty)
+            if kind(of: page) != .artist, page.songs.count > 2 {
+                Button("Play by Tempo & Key", systemImage: "metronome") {
+                    Task { await playByTempo() }
+                }
+                .disabled(TempoSorter.shared.progress != nil)
+            }
             if auth.signedIn, !page.songs.isEmpty,
                kind(of: page) == .album || kind(of: page) == .playlist {
                 Button("Add to Playlist…", systemImage: "music.note.list") {

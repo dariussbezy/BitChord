@@ -139,6 +139,8 @@ targets:
           - _googlecast._tcp
           - _smb._tcp
         NSLocalNetworkUsageDescription: BitChord uses the local network to find your other devices, Cast speakers and TVs, and the music servers you add.
+        # The line being sung, on the Lock Screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
         UIBackgroundModes:
           - audio
           # DownloadSync's twice-a-day playlist check (BGProcessingTask); the
@@ -195,6 +197,8 @@ targets:
       - Sources/Shared/TransportIntents.swift
       # What the widget shows, written by the app.
       - Sources/Shared/WidgetSnapshot.swift
+      # The words the lyric Live Activity shows, sent by the app.
+      - Sources/Shared/LyricActivityAttributes.swift
     info:
       path: BitChordWidget-Info.plist
       properties:

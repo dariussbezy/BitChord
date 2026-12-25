@@ -19,6 +19,7 @@ mod curves;
 mod deck;
 mod fx;
 pub(crate) mod mixview;
+pub(crate) mod preview;
 mod render;
 mod state;
 mod swap_alignment;
@@ -165,23 +166,20 @@ fn prime_voice(voice: &mut Voice, device_rate: u32) {
     voice.prime_for_fade(frames, device_rate);
 }
 
-/// The mixer thread entry: owns voices + the ring producer.
+/// A mixer with nothing loaded, at the engine's neutral settings.
 #[allow(clippy::too_many_arguments)]
-pub fn run_mixer(
-    commands: Receiver<Command>,
-    mut ring: Producer<f32>,
+fn idle_state(
+    device_rate: u32,
     buffered_frames: Arc<AtomicU64>,
     position_ms: Arc<AtomicU64>,
     duration_ms: Arc<AtomicU64>,
-    device_rate: u32,
     events: Arc<dyn EngineEvents>,
-    shutdown: Arc<AtomicBool>,
     flush_ring: Arc<AtomicBool>,
     bail_flush: Arc<AtomicBool>,
     nerd: Arc<Mutex<NerdSnapshot>>,
     mix_cell: Arc<MixStateCell>,
-) {
-    let mut state = MixerState {
+) -> MixerState {
+    MixerState {
         current: None,
         incoming: None,
         pending_next: None,
@@ -235,7 +233,28 @@ pub fn run_mixer(
         loudness_mode: LoudnessMode::Off,
         swap_probe: SwapProbe::default(),
         mix_cell,
-    };
+    }
+}
+
+/// The mixer thread entry: owns voices + the ring producer.
+#[allow(clippy::too_many_arguments)]
+pub fn run_mixer(
+    commands: Receiver<Command>,
+    mut ring: Producer<f32>,
+    buffered_frames: Arc<AtomicU64>,
+    position_ms: Arc<AtomicU64>,
+    duration_ms: Arc<AtomicU64>,
+    device_rate: u32,
+    events: Arc<dyn EngineEvents>,
+    shutdown: Arc<AtomicBool>,
+    flush_ring: Arc<AtomicBool>,
+    bail_flush: Arc<AtomicBool>,
+    nerd: Arc<Mutex<NerdSnapshot>>,
+    mix_cell: Arc<MixStateCell>,
+) {
+    let mut state = idle_state(
+        device_rate, buffered_frames, position_ms, duration_ms, events, flush_ring, bail_flush, nerd, mix_cell,
+    );
 
     loop {
         if shutdown.load(Ordering::Relaxed) {

@@ -401,6 +401,7 @@ extension PlaybackController {
     /// Reorders only list slots. Played tracks, manual additions and the separate
     /// recommendation tail keep their places when playback mode changes.
     func applyListOrder() {
+        tempoOrdered = false
         queue = PlaybackQueuePolicy.orderList(
             queue, after: playingIndex, automix: automixSequencingEnabled,
             shuffle: shuffleEnabled, scores: tasteScores(queue)
@@ -424,6 +425,8 @@ extension PlaybackController {
         // Queues and returns: the playhead is the engine's to move, and waiting
         // for it here would stall whatever thread asked — usually the main one.
         guard engineLoadedId == current?.id, engineLoadedId != nil else { return }
+        // Going anywhere else is the end of a line on repeat.
+        if let loop = lyricLoop, !loop.holds(seconds) { setLyricLoop(nil) }
         if seconds <= 0.1, position > Self.backRestartsAfter, isPlaying,
            let id = historyVideoID {
             PlaybackTrackerBridge.shared.onTrackChanged(positionSeconds: Int64(position))
@@ -437,7 +440,7 @@ extension PlaybackController {
         VideoPlayback.shared.transportClockChanged()
         // Seeking can abandon the mixer's armed incoming voice. Re-arm the
         // already-local loop so the next EOS does not fall back to a cold load.
-        if repeatMode == .one { syncEngineQueueNext() }
+        if repeatMode == .one, lyricLoop == nil { syncEngineQueueNext() }
     }
 
     func removeFromQueue(at offsets: IndexSet) {

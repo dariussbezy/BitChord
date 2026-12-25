@@ -387,6 +387,22 @@ pub struct MixPairInfoRec {
     pub bass_swap_at: Option<f64>,
 }
 
+/// A rendered mix preview, in seconds of the written file.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct MixPreviewRec {
+    pub seconds: f64,
+    pub blend_start: f64,
+    pub blend_end: f64,
+}
+
+/// A song's tempo and key, for ordering a list. 0 and `None` are unknown.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct TempoKeyRec {
+    pub bpm: f64,
+    /// Camelot code, such as "8A".
+    pub camelot_key: Option<String>,
+}
+
 /// The three-band waveform of one region of one track.
 #[derive(uniffi::Record, Debug, Clone)]
 pub struct MixWaveformRec {

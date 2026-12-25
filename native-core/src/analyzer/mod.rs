@@ -14,6 +14,7 @@
 mod audio_analysis;
 mod beat;
 pub(crate) mod models;
+mod order;
 mod plan;
 mod sequencer;
 mod smoothness;
@@ -21,6 +22,7 @@ mod tempo;
 mod vocal;
 
 pub use beat::Grid;
+pub(crate) use order::{order as mix_order, parse_camelot, study as study_tempo, Song, STUDY_SECONDS};
 pub use models::{analyzer_ready, set_paced};
 pub(crate) use models::InferenceBudget;
 pub use plan::{

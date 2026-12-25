@@ -58,11 +58,26 @@ struct MediaWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
+        #if os(iOS)
+        switch family {
+        case .accessoryRectangular, .accessoryCircular, .accessoryInline:
+            LockScreenWidgetView(entry: entry)
+        default:
+            home
+        }
+        #else
+        home
+        #endif
+    }
+
+    private var home: some View {
         Group {
             if !entry.hasSession {
                 empty
             } else if family == .systemSmall {
                 small
+            } else if family == .systemLarge {
+                large
             } else {
                 medium
             }
@@ -111,22 +126,42 @@ struct MediaWidgetView: View {
                     mark(18)
                 }
                 Spacer(minLength: 8)
-                HStack(spacing: 0) {
-                    skip("previous", "backward.fill", enabled: entry.canPrevious)
-                        .accessibilityLabel("Previous")
-                    Button(intent: WidgetTransportIntent(command: "toggle")) {
-                        playGlyph
-                            .font(.system(size: 32))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(entry.playing ? "Pause" : "Play")
-                    skip("next", "forward.fill", enabled: entry.canNext)
-                        .accessibilityLabel("Next")
-                }
+                transport
             }
+        }
+    }
+
+    /// The cover as big as the widget allows, as on the player itself.
+    private var large: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cover(radius: 16)
+                .frame(maxWidth: .infinity)
+            HStack(alignment: .top, spacing: 8) {
+                names(title: .system(size: 18, weight: .semibold), artist: .system(size: 15))
+                Spacer(minLength: 0)
+                mark(20)
+            }
+            .padding(.top, 12)
+            transport
+                .padding(.top, 4)
+        }
+    }
+
+    private var transport: some View {
+        HStack(spacing: 0) {
+            skip("previous", "backward.fill", enabled: entry.canPrevious)
+                .accessibilityLabel("Previous")
+            Button(intent: WidgetTransportIntent(command: "toggle")) {
+                playGlyph
+                    .font(.system(size: 32))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.playing ? "Pause" : "Play")
+            skip("next", "forward.fill", enabled: entry.canNext)
+                .accessibilityLabel("Next")
         }
     }
 
@@ -205,6 +240,77 @@ struct MediaWidgetView: View {
     }
 }
 
+#if os(iOS)
+/// The Lock Screen's widgets: the system draws them in one tone over the
+/// wallpaper, so they are words and shapes only.
+struct LockScreenWidgetView: View {
+    var entry: MediaWidgetEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        content
+            .widgetURL(URL(string: "bitchord://open-player"))
+            .containerBackground(for: .widget) { Color.clear }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch family {
+        case .accessoryInline:
+            // One symbol and one line of text is all this place takes.
+            Label {
+                Text(verbatim: entry.hasSession ? "\(entry.title) – \(entry.artist)" : "BitChord")
+            } icon: {
+                Image(systemName: entry.playing ? "waveform" : "music.note")
+            }
+        case .accessoryCircular:
+            Button(intent: WidgetTransportIntent(command: "toggle")) {
+                ZStack {
+                    AccessoryWidgetBackground()
+                    glyph.font(.system(size: 24, weight: .semibold))
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(!entry.hasSession)
+            .accessibilityLabel(entry.playing ? "Pause" : "Play")
+        default:
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.title)
+                        .font(.headline)
+                        .lineLimit(entry.hasSession ? 2 : 1)
+                        .minimumScaleFactor(0.85)
+                        .widgetAccentable()
+                    Text(entry.artist)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                if entry.hasSession {
+                    Button(intent: WidgetTransportIntent(command: "toggle")) {
+                        ZStack {
+                            AccessoryWidgetBackground()
+                            glyph.font(.system(size: 15, weight: .bold))
+                        }
+                        .frame(width: 36, height: 36)
+                        .clipShape(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(entry.playing ? "Pause" : "Play")
+                }
+            }
+        }
+    }
+
+    private var glyph: some View {
+        Image(systemName: entry.playing ? "pause.fill" : "play.fill")
+            .widgetAccentable()
+    }
+}
+#endif
+
 /// The colour a cover gives the widget, dark enough for white words on it.
 struct CoverTone {
     var top = Color(red: 0.20, green: 0.19, blue: 0.23)
@@ -247,13 +353,13 @@ struct CoverTone {
 }
 
 #if os(macOS)
-private func platformImage(_ data: Data) -> NSImage? { NSImage(data: data) }
-private extension Image {
+func platformImage(_ data: Data) -> NSImage? { NSImage(data: data) }
+extension Image {
     init(platform image: NSImage) { self.init(nsImage: image) }
 }
 #else
-private func platformImage(_ data: Data) -> UIImage? { UIImage(data: data) }
-private extension Image {
+func platformImage(_ data: Data) -> UIImage? { UIImage(data: data) }
+extension Image {
     init(platform image: UIImage) { self.init(uiImage: image) }
 }
 #endif
@@ -266,7 +372,15 @@ struct BitChordMediaWidget: Widget {
         .configurationDisplayName("BitChord")
         .description("Now-playing state, transport controls, and a tap back into the player.")
         // systemSmall ~= upstream square, systemMedium ~= upstream wide (spec §9).
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies(Self.families)
+    }
+
+    private static var families: [WidgetFamily] {
+        #if os(iOS)
+        [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline]
+        #else
+        [.systemSmall, .systemMedium, .systemLarge]
+        #endif
     }
 }
 
@@ -275,6 +389,7 @@ struct BitChordWidgetBundle: WidgetBundle {
     var body: some Widget {
         BitChordMediaWidget()
         #if os(iOS)
+        LyricLiveActivity()
         BitChordPlaybackControl()
         BitChordNextControl()
         #endif

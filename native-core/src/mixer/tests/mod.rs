@@ -24,6 +24,7 @@ mod karaoke;
 mod levels;
 mod mixview;
 mod pitch;
+mod preview;
 mod regions;
 mod swaps;
 use std::time::Instant;

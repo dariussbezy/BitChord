@@ -155,7 +155,7 @@ extension PlaybackController {
         let currentPath = loadedSourcePath
         let fade = Double(PlatformSettings.shared.getInt(key: "crossfade_seconds", default: 0))
         let skipVocals = automixPerformanceMode == "EFFICIENT"
-        let listPositions = PlaybackQueuePolicy.rollingListWindow(snapshot, after: index)
+        let listPositions = tempoOrdered ? [] : PlaybackQueuePolicy.rollingListWindow(snapshot, after: index)
         let autoplayPositions = PlaybackQueuePolicy.autoplayIndices(snapshot, after: index).filter {
             $0 > index + PlaybackQueuePolicy.committedRows && !settledAutoplayIds.contains(snapshot[$0].id)
         }

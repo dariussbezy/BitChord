@@ -47,9 +47,9 @@ mod tests;
 pub use api::{
     align_versions, configure_analyzer, configure_karaoke_model, constrain_automix_plan,
     constrain_automix_plan_for_sources, core_version, detect_playback_regions,
-    last_automix_analysis_sources, mix_pair_info, mix_waveform, next_energy_dip,
+    last_automix_analysis_sources, mix_friendly_order, mix_pair_info, mix_waveform, next_energy_dip,
     rank_automix_candidates, read_track_metadata,
-    read_track_metadata_summary, seed_automix_analysis, set_beat_accelerator, set_http_proxy,
+    read_track_metadata_summary, render_mix_preview, seed_automix_analysis, set_beat_accelerator, set_http_proxy, track_tempo_key,
     write_track_tags, write_track_tags_with_lyrics,
 };
 pub use analyzer::{BeatAccelerator, BeatLogits};
@@ -59,9 +59,9 @@ pub use playback_regions::{PlaybackInterval, PlaybackRegions};
 pub use records::{
     AlignmentSegmentRec, AudioSourceFormatRec, AutomixAnalysisOverlayRec, AutomixTier,
     DecodedRegion, EngineError, KaraokeStatus, KaraokeStatusRec, LoadRequest, MelSpectrogramResult,
-    MixDeckInfoRec, MixPairInfoRec, MixStateRec, MixWaveformRec, NerdStatsRec, OutputDeviceRec,
+    MixDeckInfoRec, MixPairInfoRec, MixPreviewRec, MixStateRec, MixWaveformRec, NerdStatsRec, OutputDeviceRec,
     OutputHealthRec, OutputPcmMode, PlaybackState, QueuedTrackRec,
-    SourceErrorRec, TrackEndReason, TrackInfoRec, TrackMetadata, TransitionPlanRec,
+    SourceErrorRec, TempoKeyRec, TrackEndReason, TrackInfoRec, TrackMetadata, TransitionPlanRec,
     TransitionStyleRec, VerifiedAudioSourceRec, VersionAlignmentRec,
 };
 pub use sound::{ClarityPreset, ClarityTuning, LoudnessMeasurement, LoudnessMode, SoundMode};

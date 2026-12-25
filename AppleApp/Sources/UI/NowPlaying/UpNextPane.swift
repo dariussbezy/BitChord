@@ -17,6 +17,7 @@ struct UpNextPane: View {
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
     @Environment(AppModel.self) private var appModel
+    @Environment(ToastCenter.self) private var toast
 
     var onOpenLyrics: () -> Void = {}
     var collapsesPlaybackDeckOnScroll = false
@@ -283,6 +284,7 @@ struct UpNextPane: View {
             showingQueueSearch = false
             queueSearch = ""
             if selectionActive { controller.queueSelection.clear() }
+            controller.mixPreviewer.stop()
         }
         // Escape folds an open queue search back into its magnifier before
         // the window's own cancel shortcut sees the key (on the Mac that
@@ -316,6 +318,12 @@ struct UpNextPane: View {
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
+                if let progress = TempoSorter.shared.progress {
+                    TempoSortBar(progress: progress)
+                }
+                if controller.mixPreviewer.stage != nil {
+                    MixPreviewBar(previewer: controller.mixPreviewer)
+                }
                 if let notice = controller.queueUndoManager.notice {
                     undoNoticeBar(notice)
                 }
@@ -325,6 +333,25 @@ struct UpNextPane: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
+            .animation(.smooth(duration: 0.3), value: controller.mixPreviewer.stage == nil)
+            .animation(.smooth(duration: 0.3), value: TempoSorter.shared.progress == nil)
+        }
+    }
+
+    /// The song heard before a row, when AutoMix will blend the two.
+    private func songBefore(_ item: QueueRow) -> QueueEntry? {
+        guard controller.automixEnabled, controller.dolbyRenderer == nil, !CastManager.shared.isCasting,
+              controller.queue.indices.contains(item.index - 1), item.index - 1 >= controller.playingIndex
+        else { return nil }
+        return controller.queue[item.index - 1]
+    }
+
+    private func orderByTempo(_ section: PlaybackController.QueueSection) {
+        Task {
+            guard let unknown = await controller.orderByTempo(section) else { return }
+            toast.queueNotice(unknown == 0
+                ? String(localized: "Sorted by tempo and key")
+                : String(localized: "Sorted by tempo and key. \(unknown) couldn't be measured and come last."))
         }
     }
 
@@ -589,6 +616,11 @@ struct UpNextPane: View {
                     }
                 }
             } else {
+                if let before = songBefore(item) {
+                    Button("Preview Mix", systemImage: "headphones") {
+                        controller.mixPreviewer.preview(from: before, into: item.entry, in: controller)
+                    }
+                }
                 if index > 0 {
                     Button("Move Earlier") { moveRow(to: index - 1) }
                 }
@@ -903,6 +935,21 @@ struct UpNextPane: View {
                 // "Add all to playlist" — upstream's QueueAddAllButton on each
                 // section heading. Hidden during selection mode and when the
                 // section is empty.
+                if !selectionActive, let section, section != .history, count > 1 {
+                    Button {
+                        orderByTempo(section)
+                    } label: {
+                        Image(systemName: "metronome")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .frame(width: 32, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(TempoSorter.shared.progress != nil)
+                    .help("Sort by Tempo & Key")
+                    .accessibilityLabel("Sort by Tempo & Key")
+                }
                 if !selectionActive, let section, count > 0 {
                     Button {
                         addEntriesToPlaylist(controller.entries(in: section))

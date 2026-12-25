@@ -33,6 +33,11 @@ struct LyricsPane: View {
     /// where it is most needed and previously unreachable.
     var onChooseSource: (() -> Void)? = nil
     var onSeek: ((Double) -> Void)? = nil
+    /// The line on repeat, and the way to start or stop one. Absent where the
+    /// caller cannot repeat a line.
+    var loop: LyricLoop? = nil
+    var onLoop: ((LyricLoop?) -> Void)? = nil
+    var duration: Double = 0
     /// Absent where the caller has no track to romanize.
     var translator: LyricsTranslator?
     var trackId: String = ""
@@ -104,6 +109,24 @@ struct LyricsPane: View {
     private func seekTarget(for row: LyricRow) -> Double {
         let ms = max(0, row.timeMs + Swift.Int64(offsetMs))
         return Double(ms) / 1000.0
+    }
+
+    /// The row on repeat, while it belongs to the song on the page.
+    private var loopedRow: Int? {
+        loop.flatMap { $0.songID == trackId ? $0.line : nil }
+    }
+
+    private func repeats(_ row: LyricRow) -> LyricLoop? {
+        guard row.timed, !row.isGap else { return nil }
+        return LyricLoop(
+            songID: trackId, line: row.id, startMs: row.timeMs, endMs: row.untilMs,
+            offsetMs: Swift.Int64(offsetMs), duration: duration
+        )
+    }
+
+    private func toggleLoop(_ row: LyricRow) {
+        Haptics.play(.select)
+        onLoop?(loopedRow == row.id ? nil : repeats(row))
     }
 
     /// The focus the ticker last reported, or — for a document it has not seen
@@ -196,6 +219,7 @@ struct LyricsPane: View {
                 duet: document.duet,
                 picked: selection.contains(row.id),
                 picking: picking,
+                looped: loopedRow == row.id,
                 tapMode: mode,
                 offsetMs: offsetMs,
                 clock: clock,
@@ -209,6 +233,14 @@ struct LyricsPane: View {
             )
             .equatable()
             .contextMenu {
+                if onLoop != nil, document.synced, loopedRow == row.id || repeats(row) != nil {
+                    Button(
+                        loopedRow == row.id ? "Stop Repeating" : "Repeat Line",
+                        systemImage: loopedRow == row.id ? "repeat.1.circle.fill" : "repeat.1"
+                    ) {
+                        toggleLoop(row)
+                    }
+                }
                 Button(selection.contains(row.id) ? "Remove from Share" : "Add to Share") {
                     toggleShareSelection(row.id)
                 }
@@ -222,6 +254,9 @@ struct LyricsPane: View {
             .accessibilityLabel([row.leadText, row.backingText, sub].compactMap(\.self).joined(separator: ", "))
             .accessibilityAction(named: Text("Seek to lyric")) {
                 onSeek?(seekTarget(for: row))
+            }
+            .accessibilityAction(named: Text(loopedRow == row.id ? "Stop Repeating" : "Repeat Line")) {
+                if onLoop != nil { toggleLoop(row) }
             }
             .accessibilityAction(named: Text("Add or remove from share card")) {
                 toggleShareSelection(row.id)
@@ -377,6 +412,13 @@ struct LyricsPane: View {
                         )
                     }
                     .overlay(alignment: .bottom) { versionButtons }
+                    .overlay(alignment: .bottom) {
+                        if loopedRow != nil, !picking {
+                            LyricLoopPill { onLoop?(nil) }
+                                .padding(.bottom, 14)
+                        }
+                    }
+                    .animation(.smooth(duration: 0.3), value: loopedRow)
                     if !selection.isEmpty || sharePicking {
                         shareBar
                             .padding(.horizontal, 12)

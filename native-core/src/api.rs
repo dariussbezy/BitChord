@@ -4,7 +4,7 @@
 use crate::mixer::{TrackInfo, TrackSource};
 use crate::records::{
     AlignmentSegmentRec, AutomixAnalysisOverlayRec, AutomixTier, DecodedRegion, EngineError,
-    LoadRequest, LyricFitRec, LyricRestRec, LyricWordFitRec, MixPairInfoRec, MixWaveformRec, PictureMapRec, TrackInfoRec, TrackMetadata,
+    LoadRequest, LyricFitRec, LyricRestRec, LyricWordFitRec, MixPairInfoRec, MixPreviewRec, MixWaveformRec, PictureMapRec, TempoKeyRec, TrackInfoRec, TrackMetadata,
     TransitionPlanRec, VersionAlignmentRec,
 };
 use crate::PlaybackRegions;
@@ -377,6 +377,76 @@ pub fn mix_waveform(
         to_seconds,
         &headers.unwrap_or_default(),
     )
+}
+
+/// Renders the transition from `outgoing` into `incoming` (carrying its plan)
+/// to a stereo WAV at `dest`, through the mixer playback itself uses.
+///
+/// Blocking and CPU-bound: call it off the main thread.
+#[uniffi::export]
+pub fn render_mix_preview(
+    outgoing: LoadRequest,
+    incoming: LoadRequest,
+    crossfade_seconds: f64,
+    loudness: crate::LoudnessMode,
+    lead_seconds: f64,
+    tail_seconds: f64,
+    dest: String,
+) -> Result<MixPreviewRec, EngineError> {
+    crate::mixer::preview::render(
+        to_track_source(outgoing),
+        to_track_source(incoming),
+        crossfade_seconds,
+        loudness,
+        lead_seconds,
+        tail_seconds,
+        &dest,
+    )
+    .map(|made| MixPreviewRec {
+        seconds: made.seconds,
+        blend_start: made.blend_start,
+        blend_end: made.blend_end,
+    })
+    .map_err(EngineError::LoadFailed)
+}
+
+/// A song's tempo and key: what Automix already knows about it, or else a
+/// listen to a stretch from its middle. No model runs. Paced, so a long list
+/// costs little at any moment.
+///
+/// Blocking: call it off the main thread. `None` when the song cannot be read.
+#[uniffi::export]
+pub fn track_tempo_key(source: String, duration_seconds: f64) -> Option<TempoKeyRec> {
+    if let Some(known) = crate::analyzer::cached_analysis_info(&source).filter(|i| i.bpm > 0.0) {
+        return Some(TempoKeyRec {
+            bpm: known.bpm,
+            camelot_key: crate::analyzer::camelot_code(&known.key),
+        });
+    }
+    let _paced = crate::pace::Paced::arm(Some(crate::pace::BACKGROUND_DUTY));
+    let span = crate::analyzer::STUDY_SECONDS;
+    let from = if duration_seconds.is_finite() { ((duration_seconds - span) * 0.4).max(0.0) } else { 0.0 };
+    let region = decode_region_at_rate(&source, from, span, true, &Default::default(), Some(22_050)).ok()?;
+    let heard = crate::analyzer::study_tempo(&region.samples, region.sample_rate);
+    Some(TempoKeyRec {
+        bpm: heard.bpm,
+        camelot_key: heard.key.map(|(number, minor)| format!("{number}{}", if minor { "A" } else { "B" })),
+    })
+}
+
+/// The positions of `songs` in an order where each mixes well into the next.
+/// With `keep_first`, the first song stays (it is playing). Songs of unknown
+/// tempo close the list in their own order.
+#[uniffi::export]
+pub fn mix_friendly_order(songs: Vec<TempoKeyRec>, keep_first: bool) -> Vec<u32> {
+    let songs: Vec<_> = songs
+        .iter()
+        .map(|song| crate::analyzer::Song {
+            bpm: song.bpm,
+            key: song.camelot_key.as_deref().and_then(crate::analyzer::parse_camelot),
+        })
+        .collect();
+    crate::analyzer::mix_order(&songs, keep_first)
 }
 
 /// Rank Autoplay/shuffle candidates for mixing after `current_path`.

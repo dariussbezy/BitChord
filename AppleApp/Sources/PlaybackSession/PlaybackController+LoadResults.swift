@@ -205,7 +205,7 @@ extension PlaybackController {
 
     /// A streamed download is finished once `.complete` lands, or when it was
     /// never a stream. `.grow` without `.complete` means more analysis may help.
-    private nonisolated static func fileSettled(_ path: String) -> Bool {
+    nonisolated static func fileSettled(_ path: String) -> Bool {
         let files = FileManager.default
         if files.fileExists(atPath: path + ".complete") { return true }
         if files.fileExists(atPath: path + ".grow") { return false }

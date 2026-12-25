@@ -22,11 +22,12 @@ extension PlaybackController {
         shuffleRequested: Bool? = nil,
         shuffleStart: Bool = false,
         boundedContext: Bool = false,
-        continuationToken: String? = nil
+        continuationToken: String? = nil,
+        arrangement: [Int]? = nil
     ) {
         guard entries.indices.contains(index) else { return }
         let entry = entries[index]
-        if boundedContext, current?.id == entry.id, playbackContextID == contextID,
+        if arrangement == nil, boundedContext, current?.id == entry.id, playbackContextID == contextID,
            !shuffleStart, shuffleRequested == nil || shuffleRequested == shuffleEnabled,
            state == .buffering || state == .playing {
             return
@@ -53,10 +54,20 @@ extension PlaybackController {
             entries = PlaybackQueuePolicy.startingWith(entries, seed: Int.random(in: entries.indices))
             index = 0
         }
-        let ordered = PlaybackQueuePolicy.orderList(
-            entries, after: index, automix: automixSequencingEnabled,
-            shuffle: useShuffle, scores: tasteScores(entries)
-        )
+        // An arrangement is the whole list in the order to play it, from its top;
+        // the rows keep their own places in the list for when it is let go.
+        let arranged = arrangement.map { $0.filter(canonicalEntries.indices.contains) } ?? []
+        tempoOrdered = !arranged.isEmpty
+        let ordered: [QueueEntry]
+        if tempoOrdered {
+            ordered = arranged.map { canonicalEntries[$0] }
+            index = 0
+        } else {
+            ordered = PlaybackQueuePolicy.orderList(
+                entries, after: index, automix: automixSequencingEnabled,
+                shuffle: useShuffle, scores: tasteScores(entries)
+            )
+        }
         contextContinuationTask?.cancel()
         contextContinuationTask = nil
         contextWindowGeneration &+= 1

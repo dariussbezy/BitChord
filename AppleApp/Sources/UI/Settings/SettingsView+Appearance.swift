@@ -138,6 +138,11 @@ extension SettingsView {
                 }
             ))
         }
+        #if os(iOS)
+        rows.row("Lyrics on Lock Screen", "live activity", "dynamic island", "lock screen", when: syncedLyrics) {
+            SettingsToggle("Lyrics on Lock Screen", detail: "The line being sung, also in the Dynamic Island", isOn: $lyricsLiveActivity)
+        }
+        #endif
 
         rows.group()
         #if !arch(x86_64)
