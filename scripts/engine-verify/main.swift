@@ -315,7 +315,7 @@ do {
         albumSequential: false, crossfadeSeconds: 8,
         outgoingDurationSeconds: 0, incomingDurationSeconds: 0,
         outgoingHeaders: [:], incomingHeaders: [:],
-        allowEffects: true)
+        allowEffects: true, outgoingIsPlaying: false)
     check("a plan comes back for a real pair", true,
           "style=\(cue.style) cue=\(String(format: "%.2f", cue.cueSeconds))s "
           + "fade=\(String(format: "%.2f", cue.fadeSeconds))s "

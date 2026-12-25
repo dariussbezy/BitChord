@@ -20,6 +20,11 @@
 //!    concerned are given the time the free path heard them at, and the guided
 //!    path is taken again. It is kept only when those lines are then clearly
 //!    better heard.
+//!
+//! Part of a song sings only some of the lyric. There the path may begin before
+//! any line and end after any later one, and takes in just the lines that are
+//! sung in it: one left out costs the letters heard in its place, and one put in
+//! that is not there costs its own.
 
 /// How much less likely silence is made. The model was trained on speech and
 /// calls most singing over a band silence; it still ranks the letters well.
@@ -92,7 +97,15 @@ pub struct WordTime {
     pub confidence: f32,
 }
 
+/// Which ends of the lyric may lie outside the audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Open {
+    pub start: bool,
+    pub end: bool,
+}
+
 pub struct Fit {
+    /// A line outside the audio has words that start before zero.
     pub words: Vec<WordTime>,
     /// How much later this recording runs than the provider's line times.
     pub offset_ms: i64,
@@ -120,7 +133,9 @@ struct Step {
     column: u32,
 }
 
-pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> {
+pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> { fit_part(emissions, lyric, Open::default()) }
+
+pub fn fit_part(emissions: &Emissions, lyric: &Lyric, open: Open) -> Option<Fit> {
     let columns = emissions.columns;
     if columns < 3 || lyric.letters.is_empty() || emissions.values.len() < columns { return None }
     if lyric.letters.len() != lyric.letter_words.len() { return None }
@@ -137,13 +152,17 @@ pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> {
         }
     }
     // Every letter needs a frame of its own.
-    if frames < lyric.letters.len() { return None }
+    if frames < lyric.letters.len() && !open.end { return None }
 
-    let letters = lyric.letters.len() as f32;
     let frame_ms = emissions.frame_ms;
     let free = (frames.saturating_mul(2 * steps.len() + 1) <= MAX_CELLS)
-        .then(|| best_path(&scores, columns, frames, &steps, None))
+        .then(|| best_path(&scores, columns, frames, &steps, None, open))
         .flatten();
+    // Part of a song in which nobody sings is best told by silence alone.
+    if open.end {
+        let silence: f32 = scores.chunks_exact(columns).map(|row| row[0]).sum();
+        if free.as_ref().is_some_and(|path| path.score <= silence) { return None }
+    }
     let (offset_ms, support) = free.as_ref()
         .map_or((0, 0.0), |path| shared_offset(path, &steps, lyric, frame_ms));
 
@@ -153,13 +172,14 @@ pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> {
     if timed * 2 > lyric.line_starts_ms.len() && (free.is_none() || support >= MIN_SUPPORT) {
         let guide = |offsets: &[i64]| {
             let windows = windows(&lyric.line_starts_ms, offsets, frame_ms, frames);
-            best_path(&scores, columns, frames, &steps, Some(&windows))
+            best_path(&scores, columns, frames, &steps, Some(&windows), open)
         };
         let mut guided = guide(&line_offsets_ms);
         if let Some(free) = &free {
             let moved = line_offsets(free, &steps, lyric, frame_ms, offset_ms);
             let changed = steps.iter()
-                .filter(|s| s.word.is_some() && moved[s.line as usize] != offset_ms)
+                .zip(&free.spans)
+                .filter(|(s, span)| s.word.is_some() && span.is_some() && moved[s.line as usize] != offset_ms)
                 .count() as f32;
             if changed > 0.0 {
                 if let Some(path) = guide(&moved) {
@@ -172,17 +192,16 @@ pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> {
         }
         if let Some(path) = guided {
             let believed = free.as_ref()
-                .map_or(true, |f| (f.score - path.score) / letters <= GUIDE_COST);
+                .map_or(true, |f| (f.score - path.score) / placed(f, &steps) <= GUIDE_COST);
             if believed { chosen = Some((path, true)) }
         }
     }
     let gain = match (&chosen, &free) {
         (Some(_), _) if support >= CLEAR_SUPPORT => None,
         // Hardly any singing to compare with, as in a karaoke version.
-        _ if letters_heard(&scores, columns) * 4 < lyric.letters.len() => None,
-        (_, Some(path)) => {
+        (_, Some(path)) if (letters_heard(&scores, columns) * 4) as f32 >= placed(path, &steps) => {
             let backwards = backwards(&steps);
-            best_path(&scores, columns, frames, &backwards, None)
+            best_path(&scores, columns, frames, &backwards, None, open)
                 .map(|other| heard(path, &steps) - heard(&other, &backwards))
         }
         _ => None,
@@ -197,9 +216,14 @@ pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> {
         offset_ms,
         support,
         guided,
-        score: path.score / letters,
+        score: path.score / placed(&path, &steps),
         gain,
     })
+}
+
+/// How many letters the path says.
+fn placed(path: &Path, steps: &[Step]) -> f32 {
+    steps.iter().zip(&path.spans).filter(|(s, span)| s.word.is_some() && span.is_some()).count().max(1) as f32
 }
 
 /// How many letters stand out by themselves, whatever the lyric says.
@@ -264,11 +288,14 @@ struct Path {
 
 /// Best path through the steps with silence between any two, as states
 /// `silence, step, silence, step, …, silence`. `windows` holds each line's
-/// first and one-past-last frame.
+/// first and one-past-last frame. With `open` ends the path may begin in the
+/// silence before any line, or end after any, and the others have no spans.
 ///
 /// With windows only the states that can be reached at a frame are worked on,
 /// which turns a whole song into a narrow band.
-fn best_path(scores: &[f32], columns: usize, frames: usize, steps: &[Step], windows: Option<&[(usize, usize)]>) -> Option<Path> {
+fn best_path(
+    scores: &[f32], columns: usize, frames: usize, steps: &[Step], windows: Option<&[(usize, usize)]>, open: Open,
+) -> Option<Path> {
     let states = 2 * steps.len() + 1;
     let mut before = vec![NEVER; states];
     let mut now = vec![NEVER; states];
@@ -296,8 +323,12 @@ fn best_path(scores: &[f32], columns: usize, frames: usize, steps: &[Step], wind
         let to = 2 * high;
         let row = &scores[frame * columns..(frame + 1) * columns];
         if frame == 0 {
-            now[0] = row[0];
-            if to >= 1 { now[1] = row[steps[0].column as usize] }
+            for step in 0..steps.len() {
+                let first = step == 0 || steps[step].line != steps[step - 1].line;
+                if !first || step > 0 && (!open.start || 2 * step < from || 2 * step > to) { continue }
+                now[2 * step] = row[0];
+                if 2 * step < to { now[2 * step + 1] = row[steps[step].column as usize] }
+            }
             std::mem::swap(&mut before, &mut now);
             now[..].fill(NEVER);
             previous = (0, to.max(1).min(states - 1));
@@ -341,6 +372,15 @@ fn best_path(scores: &[f32], columns: usize, frames: usize, steps: &[Step], wind
     }
 
     let mut state = if before[states - 1] > before[states - 2] { states - 1 } else { states - 2 };
+    if open.end {
+        for step in 1..steps.len() {
+            if steps[step].line == steps[step - 1].line { continue }
+            // The line's last letter, the gap after it, and the silence after that.
+            for end in [2 * step - 1, 2 * step] {
+                if before[end] > before[state] { state = end }
+            }
+        }
+    }
     let score = before[state];
     if score <= NEVER / 2.0 { return None }
     let mut spans = vec![None; steps.len()];
@@ -357,7 +397,8 @@ fn best_path(scores: &[f32], columns: usize, frames: usize, steps: &[Step], wind
         let kind = (back[stride * frame + state / 4] >> (2 * (state % 4))) & 3;
         state -= [0, 1, 2, 4][kind as usize];
     }
-    Some(Path { spans, score })
+    // A path through nothing but silence says no line at all.
+    spans.iter().any(Option::is_some).then_some(Path { spans, score })
 }
 
 /// How far from its given time each line was heard; None for one with no time
@@ -380,7 +421,7 @@ fn differences(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64) -> Vec
 /// The difference most line starts share, and how many share it.
 fn shared_offset(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64) -> (i64, f32) {
     let mut sung = vec![false; lyric.line_starts_ms.len()];
-    for step in steps { sung[step.line as usize] |= step.word.is_some() }
+    for (step, span) in steps.iter().zip(&path.spans) { sung[step.line as usize] |= step.word.is_some() && span.is_some() }
     let lines = sung.iter().zip(&lyric.line_starts_ms).filter(|(sung, &t)| **sung && t >= 0).count();
     let differences: Vec<i64> = differences(path, steps, lyric, frame_ms).into_iter().flatten().collect();
     if differences.is_empty() { return (0, 0.0) }
@@ -792,6 +833,54 @@ mod tests {
         settle_faint(&mut words, &[4; 5], &[0; 5]);
         assert_eq!(words[0].start_ms, 5_600);
         assert_eq!(words[4].start_ms, 7_200);
+    }
+
+    const BOTH_ENDS: Open = Open { start: true, end: true };
+
+    /// Eight different lines, one every three seconds, and part of the song.
+    fn verses() -> Vec<Vec<u32>> {
+        (0..8u32).map(|i| (0..7).map(|k| 2 + (i * 3 + k * (i + 2)) % 9).collect()).collect()
+    }
+
+    fn part_of(verses: &[Vec<u32>], from: usize, until: usize) -> Emissions {
+        let said: Vec<(usize, &[u32])> = verses.iter().enumerate()
+            .map(|(i, v)| (50 + i * 150, v.as_slice()))
+            .filter(|(at, _)| *at >= from && at + 40 <= until)
+            .map(|(at, v)| (at - from, v)).collect();
+        song(until - from, 11, &said)
+    }
+
+    /// The lyric's times are six seconds early, so by them lines are sung here
+    /// that come only after this part ends.
+    #[test]
+    fn a_part_of_a_song_takes_only_the_lines_sung_in_it() {
+        let verses = verses();
+        let words: Vec<[&[u32]; 1]> = verses.iter().map(|v| [v.as_slice()]).collect();
+        let lines: Vec<&[&[u32]]> = words.iter().map(|w| &w[..]).collect();
+        let starts: Vec<i64> = (0..8).map(|i| 1_000 + i * 3_000 - 6_000 + 6_000 * (i == 0 || i == 1) as i64).collect();
+        let song = part_of(&verses, 340, 940);
+        let given: Vec<i64> = starts.iter().map(|t| t - 6_800).collect();
+        let shifted: Vec<i64> = given.iter().map(|&t| t.max(0)).collect();
+        for starts in [vec![-1; 8], shifted] {
+            let fit = fit_part(&song, &lyric(&lines, &starts), BOTH_ENDS).unwrap();
+            let sung: Vec<usize> = (0..8).filter(|&w| fit.words[w].start_ms >= 0).collect();
+            assert_eq!(sung, [2, 3, 4, 5], "{starts:?}");
+            for line in sung { assert_eq!(fit.words[line].start_ms, (50 + line as i64 * 150 - 340) * 20) }
+        }
+    }
+
+    /// A lyric without times, and the song heard only as far as it has played.
+    #[test]
+    fn the_beginning_of_a_song_ends_the_lyric_where_it_has_come_to() {
+        let verses = verses();
+        let words: Vec<[&[u32]; 1]> = verses.iter().map(|v| [v.as_slice()]).collect();
+        let lines: Vec<&[&[u32]]> = words.iter().map(|w| &w[..]).collect();
+        let song = part_of(&verses, 0, 700);
+        let fit = fit_part(&song, &lyric(&lines, &[-1; 8]), Open { start: false, end: true }).unwrap();
+        assert_eq!((0..8).filter(|&w| fit.words[w].start_ms >= 0).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+        for line in 0..5 { assert_eq!(fit.words[line].start_ms, 1_000 + line as i64 * 3_000) }
+        assert!(fit.gain.unwrap() > 1.0, "{:?}", fit.gain);
+        assert!(fit_part(&part_of(&verses, 0, 40), &lyric(&lines, &[-1; 8]), Open { start: false, end: true }).is_none());
     }
 
     #[test]

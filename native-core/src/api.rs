@@ -271,7 +271,12 @@ pub fn map_picture(song_path: String, video_path: String) -> Result<Option<Pictu
 /// output as little-endian `f32`, a row every `frame_ms`: silence, the gap
 /// between words, then a column per letter the lyric uses. CPU-bound for up to
 /// a second: call it off the main thread.
+///
+/// For part of a song, `open_start` and `open_end` say that lines before or
+/// after those sung in it may be among the ones given. Those come back with
+/// words that start before zero.
 #[uniffi::export]
+#[allow(clippy::too_many_arguments)]
 pub fn fit_lyrics(
     emissions: Vec<u8>,
     columns: u32,
@@ -280,12 +285,15 @@ pub fn fit_lyrics(
     letter_words: Vec<u32>,
     word_lines: Vec<u32>,
     line_starts_ms: Vec<i64>,
+    open_start: bool,
+    open_end: bool,
 ) -> Option<LyricFitRec> {
     let values = emissions.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
     drop(emissions);
-    let fit = crate::lyric_fit::fit(
+    let fit = crate::lyric_fit::fit_part(
         &crate::lyric_fit::Emissions { values, columns: columns as usize, frame_ms },
         &crate::lyric_fit::Lyric { letters, letter_words, word_lines, line_starts_ms },
+        crate::lyric_fit::Open { start: open_start, end: open_end },
     )?;
     Some(LyricFitRec {
         words: fit.words.iter().map(|w| LyricWordFitRec {
