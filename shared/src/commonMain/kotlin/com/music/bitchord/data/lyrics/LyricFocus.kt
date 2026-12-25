@@ -118,7 +118,8 @@ object LyricFocus {
      * as the latest line passed, and the highlight leapt to a chorus minutes
      * ahead and back again each time a nearer line was timed. An untimed line
      * is instead placed between the timed lines around it, in proportion to
-     * its position; past the last timed line, a few seconds a line after it.
+     * its position. Past the last timed line the song has not been heard yet:
+     * those lines are still to come, however long it plays on.
      * A fully timed document comes back unchanged.
      */
     fun startTimes(lines: List<LyricLineDto>): LongArray {
@@ -143,7 +144,7 @@ object LyricFocus {
                 starts[missing] = if (next < lines.size) {
                     base + (raw[next] - base).coerceAtLeast(0L) * steps / (next - previous)
                 } else {
-                    base + UNTIMED_LINE_MS * steps
+                    base + NOT_YET_MS + steps
                 }
             }
             index = next
@@ -151,8 +152,8 @@ object LyricFocus {
         return starts
     }
 
-    /** About how long a sung line lasts, for lines after the last timed one. */
-    private const val UNTIMED_LINE_MS: Long = 4_000L
+    /** A day: where the lines after the last timed one stand until they are heard. */
+    private const val NOT_YET_MS: Long = 86_400_000L
 
     /** A missing line stamp falls back to the first word's timestamp. */
     private fun lineStartMs(line: LyricLineDto): Long = if (line.timeMs == 0L) {

@@ -125,7 +125,7 @@ struct SongActionButtons: View {
         }
         if let albumId = entry.albumId {
             Button("Open Album", systemImage: "square.stack") {
-                appModel.pendingDetail = .detail(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
+                appModel.openFromMenu(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
             }
         }
         OpenArtistAction(artist: entry.artist, artistId: entry.artistId)
@@ -344,7 +344,7 @@ struct NowPlayingMorePopover: View {
                     Divider().padding(.vertical, 4)
                     if let albumId = entry.albumId {
                         popoverRow("Open Album", systemImage: "square.stack") {
-                            appModel.pendingDetail = .detail(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
+                            appModel.openFromMenu(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
                         }
                     }
                     // A collaboration credits several artists; a flat popover
@@ -358,7 +358,7 @@ struct NowPlayingMorePopover: View {
                         }
                     } else if let artistId = entry.artistId {
                         popoverRow("Open Artist", systemImage: "person.crop.circle") {
-                            appModel.pendingDetail = .detail(browseId: artistId, title: entry.artist)
+                            appModel.openFromMenu(browseId: artistId, title: entry.artist)
                         }
                     }
                 }
@@ -580,6 +580,9 @@ struct NowPlayingMoreMenuContent: View {
     @Binding var showMixView: Bool
     /// Starts picking lines for a share card; nil without lyrics.
     var onShareLyrics: (() -> Void)?
+    #if os(iOS)
+    @AppStorage(LyricActivityController.settingKey) private var islandLyrics = false
+    #endif
 
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
@@ -672,7 +675,7 @@ struct NowPlayingMoreMenuContent: View {
         // Navigation.
         if let albumId = entry.albumId {
             Button("Open Album", systemImage: "square.stack") {
-                appModel.pendingDetail = .detail(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
+                appModel.openFromMenu(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
             }
         }
         OpenArtistAction(artist: entry.artist, artistId: entry.artistId)
@@ -718,6 +721,17 @@ struct NowPlayingMoreMenuContent: View {
                 LyricsWindow.shared.toggle(controller)
                 if LyricsWindow.shared.on {
                     toast.show(String(localized: "The lyrics float over other apps when you leave BitChord"))
+                }
+            }
+        }
+        if islandLyrics || !controller.lyrics.isEmpty {
+            Button(
+                islandLyrics ? "Turn Off Dynamic Island Lyrics" : "Dynamic Island Lyrics",
+                systemImage: islandLyrics ? "iphone.slash" : "platter.filled.top.iphone"
+            ) {
+                LyricActivityController.shared.toggle()
+                if LyricActivityController.shared.on {
+                    toast.show(String(localized: "The lyrics show in the Dynamic Island and on the Lock Screen when you leave BitChord"))
                 }
             }
         }
@@ -1033,7 +1047,7 @@ struct BrowseActionButtons: View {
                 // one action a card can honestly offer, because a context
                 // menu with no rows is worse than a short one.
                 Button("Open", systemImage: "arrow.up.right.square") {
-                    appModel.pendingDetail = .detail(browseId: browseId, title: card.title)
+                    appModel.openFromMenu(browseId: browseId, title: card.title)
                 }
             } else {
                 browseRows(browseId)
@@ -1044,7 +1058,7 @@ struct BrowseActionButtons: View {
     @ViewBuilder
     private func browseRows(_ browseId: String) -> some View {
         Button("Open", systemImage: "arrow.up.right.square") {
-            appModel.pendingDetail = .detail(browseId: browseId, title: card.title)
+            appModel.openFromMenu(browseId: browseId, title: card.title)
         }
         Button("Play", systemImage: "play.fill") {
             Task { await playCollection(browseId, shuffle: false) }

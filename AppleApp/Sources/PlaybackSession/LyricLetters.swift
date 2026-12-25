@@ -111,6 +111,9 @@ struct LyricLetters: Sendable {
         }
     }
 
+    /// Whether every line came with a time of its own.
+    var saysWhen: Bool { lines.allSatisfy { $0.startMs >= 0 } }
+
     /// Some of the lines alone, over the same columns.
     func only(_ range: Range<Int>) -> LyricLetters {
         var part = self

@@ -44,123 +44,125 @@ extension NowPlayingView {
         }
     }
 
-    /// The player's own stack; the full-screen video cover and the zoom
-    /// namespace the card shares with it are hosted around it by [iOSBody].
+    /// The player itself; the full-screen video cover and the zoom namespace the
+    /// card shares with it are hosted around it by [iOSBody].
+    ///
+    /// It has no stack of its own: it is the root of `PlayerNavigationStack`. A
+    /// second stack in between took the pages pushed from here, and, knowing
+    /// none of them, showed an empty page with a warning sign.
     private var iOSPlayerStack: some View {
-        NavigationStack {
-            // The arrangement is the only thing that differs between the
-            // shapes, so the arrangement is the only thing decided here. Every
-            // slot below — the sleeve, the panes, the deck — is built once and
-            // used by all of them, which is upstream's arrangement and the
-            // reason rotating mid-song carries the open pane, the scrub and the
-            // translation mode across instead of resetting them.
-            GeometryReader { geo in
+        // The arrangement is the only thing that differs between the
+        // shapes, so the arrangement is the only thing decided here. Every
+        // slot below — the sleeve, the panes, the deck — is built once and
+        // used by all of them, which is upstream's arrangement and the
+        // reason rotating mid-song carries the open pane, the scrub and the
+        // translation mode across instead of resetting them.
+        GeometryReader { geo in
+            ZStack {
+                // The blur goes up before the cover has moved and comes
+                // away once it has landed. The backdrop beneath continues
+                // the cover's lower edge, so it only makes sense with the
+                // cover at rest over it.
                 ZStack {
-                    // The blur goes up before the cover has moved and comes
-                    // away once it has landed. The backdrop beneath continues
-                    // the cover's lower edge, so it only makes sense with the
-                    // cover at rest over it.
-                    ZStack {
-                        let blurred = usesBlurredArtworkBackdrop(width: geo.size.width, height: geo.size.height)
-                        MeshBackdrop(seed: controller.current?.id.hashValue ?? 0, artwork: controller.current?.artworkData, artworkURL: controller.current?.thumbnailUrl)
-                            .ignoresSafeArea()
-                        // Both begin at the cover's lower edge. With the cover
-                        // gone that edge is a cut across the screen, so they
-                        // leave once the blur is up and are back before it goes.
-                        ZStack {
-                            if !isIPad && !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) && fullBleedOn && !videoShowing {
-                                ArtworkContinuation(entry: controller.current, seam: geo.size.width)
-                                    .ignoresSafeArea(edges: .bottom)
-                            }
-                            if !isIPad, !videoShowing, !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) {
-                                readabilityFoot(width: geo.size.width)
-                                    .ignoresSafeArea(edges: .bottom)
-                            }
-                        }
-                        .opacity(blurred ? 0 : 1)
-                        .animation(blurred ? Animation.linear(duration: 0.12).delay(0.12) : nil, value: blurred)
-                        // One blurred cover under every pane, with the lyrics'
-                        // fullscreen canvas over it when there is a clip.
-                        // Always mounted: a removed layer goes at once,
-                        // whatever its transition asks for.
-                        CanvasBackdrop(
-                            entry: controller.current,
-                            canvasURL: controller.canvasBackdropURL,
-                            fallbackURL: controller.canvasFallbackURL,
-                            isPlaying: controller.isPlaying,
-                            blurRadius: canvasBackdropBlur,
-                            enabled: canvasBackdropEnabled && pane == .lyrics
-                        )
+                    let blurred = usesBlurredArtworkBackdrop(width: geo.size.width, height: geo.size.height)
+                    MeshBackdrop(seed: controller.current?.id.hashValue ?? 0, artwork: controller.current?.artworkData, artworkURL: controller.current?.thumbnailUrl)
                         .ignoresSafeArea()
-                        .opacity(blurred ? 1 : 0)
-                        .animation(blurred ? .easeOut(duration: 0.12) : PlayerMotion.backdropReturn, value: blurred)
-                    }
-                    .animation(PlayerMotion.pane, value: pane)
-
-                    // One decision, then one of two arrangements. The
-                    // cross-fade is bound to `pane` rather than to the shape,
-                    // so rotating still hard-cuts the way it always has.
+                    // Both begin at the cover's lower edge. With the cover
+                    // gone that edge is a cut across the screen, so they
+                    // leave once the blur is up and are back before it goes.
                     ZStack {
-                        if showsTwoColumns(size: geo.size) {
-                            twoColumnPlayer(size: geo.size)
-                                .transition(.opacity)
-                        } else {
-                            portraitPlayer
-                                .transition(.opacity)
+                        if !isIPad && !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) && fullBleedOn && !videoShowing {
+                            ArtworkContinuation(entry: controller.current, seam: geo.size.width)
+                                .ignoresSafeArea(edges: .bottom)
+                        }
+                        if !isIPad, !videoShowing, !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) {
+                            readabilityFoot(width: geo.size.width)
+                                .ignoresSafeArea(edges: .bottom)
                         }
                     }
-                    // The portrait phone's panes bring their own space at the
-                    // top. Moving the whole stage for them shifted the cover's
-                    // start and end points as it set off.
-                    .padding(.top, isIPad ? 16 : (pane != .main && showsTwoColumns(size: geo.size) ? 14 : 0))
-                    #if os(iOS)
-                    .overlay(alignment: .top) {
-                        if !isIPad, fullBleedOn, !videoShowing,
-                           geo.safeAreaInsets.top > 0,
-                           !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) {
-                            HeroCrown(entry: controller.current, width: geo.size.width, inset: geo.safeAreaInsets.top)
-                                .opacity(pane == .main ? 1 : 0)
-                                .animation(
-                                    pane == .main ? PlayerMotion.backdropReturn : .easeOut(duration: 0.12),
-                                    value: pane == .main
-                                )
-                        }
-                    }
-                    #endif
-                    .animation(isIPad ? .smooth(duration: 0.36) : nil, value: pane)
-                    // A phone turning to landscape with the inline video on the
-                    // main pane opens the full-screen player; turning back
-                    // closes it when the rotation opened it.
-                    .onChange(of: geo.size) { _, size in
-                        VideoTheaterHost.shared.geometryChanged(
-                            landscape: PlayerLayout.takesLandscapeShape(width: size.width, height: size.height),
-                            videoInline: VideoPlayback.shared.presents && pane == .main,
-                            compact: !isIPad
-                        )
+                    .opacity(blurred ? 0 : 1)
+                    .animation(blurred ? Animation.linear(duration: 0.12).delay(0.12) : nil, value: blurred)
+                    // One blurred cover under every pane, with the lyrics'
+                    // fullscreen canvas over it when there is a clip.
+                    // Always mounted: a removed layer goes at once,
+                    // whatever its transition asks for.
+                    CanvasBackdrop(
+                        entry: controller.current,
+                        canvasURL: controller.canvasBackdropURL,
+                        fallbackURL: controller.canvasFallbackURL,
+                        isPlaying: controller.isPlaying,
+                        blurRadius: canvasBackdropBlur,
+                        enabled: canvasBackdropEnabled && pane == .lyrics
+                    )
+                    .ignoresSafeArea()
+                    .opacity(blurred ? 1 : 0)
+                    .animation(blurred ? .easeOut(duration: 0.12) : PlayerMotion.backdropReturn, value: blurred)
+                }
+                .animation(PlayerMotion.pane, value: pane)
+
+                // One decision, then one of two arrangements. The
+                // cross-fade is bound to `pane` rather than to the shape,
+                // so rotating still hard-cuts the way it always has.
+                ZStack {
+                    if showsTwoColumns(size: geo.size) {
+                        twoColumnPlayer(size: geo.size)
+                            .transition(.opacity)
+                    } else {
+                        portraitPlayer
+                            .transition(.opacity)
                     }
                 }
-            }
-            // Keep the grabber outside the scrollable panes.
-            .overlay(alignment: .top) {
-                Button { dismiss() } label: {
-                    Capsule()
-                        .fill(.white.opacity(0.45))
-                        .frame(width: 42, height: 5)
-                        .frame(width: 80, height: 20)
-                        .contentShape(Rectangle())
+                // The portrait phone's panes bring their own space at the
+                // top. Moving the whole stage for them shifted the cover's
+                // start and end points as it set off.
+                .padding(.top, isIPad ? 16 : (pane != .main && showsTwoColumns(size: geo.size) ? 14 : 0))
+                #if os(iOS)
+                .overlay(alignment: .top) {
+                    if !isIPad, fullBleedOn, !videoShowing,
+                       geo.safeAreaInsets.top > 0,
+                       !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) {
+                        HeroCrown(entry: controller.current, width: geo.size.width, inset: geo.safeAreaInsets.top)
+                            .opacity(pane == .main ? 1 : 0)
+                            .animation(
+                                pane == .main ? PlayerMotion.backdropReturn : .easeOut(duration: 0.12),
+                                value: pane == .main
+                            )
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
+                #endif
+                .animation(isIPad ? .smooth(duration: 0.36) : nil, value: pane)
+                // A phone turning to landscape with the inline video on the
+                // main pane opens the full-screen player; turning back
+                // closes it when the rotation opened it.
+                .onChange(of: geo.size) { _, size in
+                    VideoTheaterHost.shared.geometryChanged(
+                        landscape: PlayerLayout.takesLandscapeShape(width: size.width, height: size.height),
+                        videoInline: VideoPlayback.shared.presents && pane == .main,
+                        compact: !isIPad
+                    )
+                }
             }
-            .toolbar(.hidden, for: .navigationBar)
-            .toolbarTitleDisplayMode(.inline)
-            // While the queue pane is up the keyboard overlays the player
-            // instead of pushing it: the pinned deck keeps its original screen
-            // position and the keyboard slides over the queue's foot. Scoped
-            // to the queue pane — the only place in the player a field raises
-            // the keyboard; every other surface keeps the system's avoidance.
-            .ignoresSafeArea(.keyboard, edges: pane == .queue ? .all : [])
         }
+        // Keep the grabber outside the scrollable panes.
+        .overlay(alignment: .top) {
+            Button { dismiss() } label: {
+                Capsule()
+                    .fill(.white.opacity(0.45))
+                    .frame(width: 42, height: 5)
+                    .frame(width: 80, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbarTitleDisplayMode(.inline)
+        // While the queue pane is up the keyboard overlays the player
+        // instead of pushing it: the pinned deck keeps its original screen
+        // position and the keyboard slides over the queue's foot. Scoped
+        // to the queue pane — the only place in the player a field raises
+        // the keyboard; every other surface keeps the system's avoidance.
+        .ignoresSafeArea(.keyboard, edges: pane == .queue ? .all : [])
     }
     #endif
 

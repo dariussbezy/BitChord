@@ -58,12 +58,13 @@ actor LyricListener {
 
     /// Hears where a song starts while its lyric is still being looked for, so
     /// the first lines' words are ready about when the lyric itself is.
-    func open(_ song: String, durationSeconds: Double, from start: Double, decode: @escaping LyricsAudioAligner.Decode) {
+    func open(_ song: String, durationSeconds: Double, from start: Double, decode: @escaping LyricsAudioAligner.Decode) async {
+        let seconds = Int(durationSeconds.rounded(.up))
+        guard seconds > 0 else { return }
+        // On a hot phone only for a listener who is looking.
+        if Self.hot, await !Self.playerShown() { return }
         guard load() != nil else { return }
         scheduleRelease()
-        let seconds = Int(durationSeconds.rounded(.up))
-        // A hot phone hears it a little later, and gently.
-        guard seconds > 0, !Self.hot else { return }
         let window = Self.window(at: start, of: seconds)
         if let opening, opening.song == song, opening.window == window { return }
         opening?.heard.cancel()
@@ -103,11 +104,18 @@ actor LyricListener {
     /// `soFar` is given what has been heard in one piece from there: at once,
     /// and again whenever the listener is about to run past what it had. A song
     /// still arriving over the network can take minutes to be heard to its end.
+    /// Come to in the middle of a window, the half minute from there on is heard
+    /// by itself first, or its words would run out within seconds.
+    ///
+    /// With `whole`, for a lyric that says nothing about when, the song has to be
+    /// heard from its beginning up to the listener before any of it can be told,
+    /// so it is, as fast as it goes.
     func hear(
         _ columns: [[Int]],
         song: String? = nil,
         durationSeconds: Double,
         from start: Double = 0,
+        whole: Bool = false,
         soon: Bool,
         decode: @escaping LyricsAudioAligner.Decode,
         playhead: LyricsAudioAligner.Playhead? = nil,
@@ -116,14 +124,19 @@ actor LyricListener {
         let seconds = Int(durationSeconds.rounded(.up))
         let count = (seconds + Self.step - 1) / Self.step
         guard count > 0 else { return nil }
-        var first = Self.window(at: start, of: seconds)
+        var first = whole ? 0 : Self.window(at: start, of: seconds)
         // Begun a moment ago, before the lyric came: one window back still
         // covers the line being sung as the next begins.
         if let opening, opening.song == song, opening.window == first - 1 { first -= 1 }
         var queue = Array(first..<count) + Array(0..<first)
         var parts = [Data?](repeating: nil, count: count)
-        // How far, in seconds, what `soFar` was given reaches.
-        var given = 0
+        // The seconds of the song that `soFar` was given.
+        var given = 0..<0
+        // Whether the listener has words where they are, or will by the time
+        // they are there.
+        func served(_ now: Double) -> Bool {
+            whole ? now + 8 < Double(given.upperBound) : now + 2 >= Double(given.lowerBound) && now + 6 < Double(given.upperBound)
+        }
         // The next window is read while this one is heard.
         var reading: (window: Int, task: Task<[Float]?, Never>)?
         defer { reading?.task.cancel() }
@@ -133,16 +146,26 @@ actor LyricListener {
             let here = Self.window(at: now, of: seconds)
             // The window before, when it is heard already, costs nothing to keep.
             let kept = queue[0] == here - 1 && !needsAudio(queue[0], columns: columns, song: song, seconds: seconds)
-            if here != queue[0], !kept, queue.contains(here) {
+            if !whole, here != queue[0], !kept, queue.contains(here) {
                 let left = queue.sorted()
                 queue = left.filter { $0 >= here } + left.filter { $0 < here }
                 first = here
-                given = 0
+            }
+            if !whole, playhead != nil, !served(now), Int(now) - here * Self.step >= 6,
+               seconds - Int(now) > 8, needsAudio(here, columns: columns, song: song, seconds: seconds) {
+                let from = Int(now) - 3
+                let frames = min(Self.step, seconds - from) * Self.framesPerSecond
+                guard let audio = await self.audio(from: from - Self.context, durationSeconds: durationSeconds, decode: decode),
+                      let part = await listened(audio, columns: columns, frames: frames, soon: true, gently: false)
+                else { return nil }
+                given = from..<min(seconds, from + Self.step)
+                await soFar(Hearing(values: part, columns: columns.count), given)
+                continue
             }
             // A warm phone stays one window ahead of the song and no more: the
             // work is spread over the time it plays, and what is skipped is
             // never heard at all.
-            if playhead != nil, Self.warm, queue[0] > here + 1 {
+            if playhead != nil, Self.warm, queue[0] > here + 1 || queue[0] > here && now + 20 < Double(given.upperBound) {
                 try? await Task.sleep(for: .seconds(2))
                 continue
             }
@@ -161,14 +184,16 @@ actor LyricListener {
             }
             guard let part = await part(
                 window, columns: columns, song: song, durationSeconds: durationSeconds, soon: soon,
-                gently: Self.hot || playhead == nil || window < here || window > here + 1, decode: decode, reading: current
+                gently: playhead == nil || served(now), decode: decode, reading: current
             ) else { return nil }
             parts[window] = part
             guard window >= first, !queue.isEmpty, parts[first...window].allSatisfy({ $0 != nil }) else { continue }
             let reached = min(seconds, (window + 1) * Self.step)
             let position = await playhead?() ?? start
-            if given == 0 || position + Double(Self.step) > Double(given) {
-                given = reached
+            // Not less than was given already, nor what ends before the listener.
+            if reached > given.upperBound || !served(position), Double(reached) > position,
+               given.isEmpty || position + Double(Self.step) > Double(given.upperBound) {
+                given = first * Self.step..<reached
                 await soFar(
                     Hearing(values: parts[first...window].reduce(into: Data()) { $0.append($1 ?? Data()) }, columns: columns.count),
                     first * Self.step..<reached
@@ -271,16 +296,20 @@ actor LyricListener {
         guard let audio = await withTaskCancellationHandler(
             operation: { await reading.value }, onCancel: { reading.cancel() }
         ), !Task.isCancelled else { return nil }
+        guard let part = await listened(audio, columns: columns, frames: frames, soon: soon, gently: gently) else { return nil }
+        remember(part, window: window, columns: columns, song: song, seconds: seconds)
+        return Task.isCancelled ? nil : part
+    }
+
+    private func listened(_ audio: [Float], columns: [[Int]], frames: Int, soon: Bool, gently: Bool) async -> Data? {
         guard await Self.inFront() else { return nil }
         // A second's work for a lyric being read now: it does not queue behind
         // the minute a transition can take to plan.
         let turn = UUID()
         if soon { await AnalysisTurns.shared.hurry(turn) }
-        guard let part = await AnalysisTurns.take(id: turn, {
+        return await AnalysisTurns.take(id: turn) {
             await Task.isCancelled ? nil : self.predict(audio, columns: columns, frames: frames, gently: gently)
-        }) else { return nil }
-        remember(part, window: window, columns: columns, song: song, seconds: seconds)
-        return Task.isCancelled ? nil : part
+        }
     }
 
     /// A window of the song, silent where it runs past either end. A song still

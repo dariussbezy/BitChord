@@ -241,7 +241,9 @@ class LyricFocusTest {
         assertEquals(listOf(2), LyricFocus.activeRows(lines, 16_000))
         assertEquals(listOf(3), LyricFocus.activeRows(lines, 21_000))
         assertEquals(15_000, LyricFocus.startTimes(lines)[2])
-        assertEquals(24_000, LyricFocus.startTimes(lines)[4])
+        // Nobody has heard where the last two are sung: the highlight waits.
+        assertEquals(listOf(3), LyricFocus.activeRows(lines, 300_000))
+        assertTrue(LyricFocus.startTimes(lines)[4] < LyricFocus.startTimes(lines)[5])
     }
 
     @Test

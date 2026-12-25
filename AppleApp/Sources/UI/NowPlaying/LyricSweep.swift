@@ -93,12 +93,15 @@ struct SweptDots: View {
     /// The dots swell and settle together while they wait, and gather and go
     /// just before the singing starts again.
     var breathes = false
+    /// The dots come in one after the other. Not when they stood there before
+    /// the break began.
+    var appears = true
     let clock: LyricsClock
     let offsetMs: Int32
 
     var body: some View {
         DotLayers(fromMs: fromMs, untilMs: untilMs, size: size, spacing: spacing,
-                  shadow: shadow, breathes: breathes, clock: clock, offsetMs: offsetMs)
+                  shadow: shadow, breathes: breathes, appears: appears, clock: clock, offsetMs: offsetMs)
             .frame(width: size * 3 + spacing * 2, height: size)
             .allowsHitTesting(false)
     }
@@ -144,12 +147,13 @@ private struct DotLayers: LayerRepresentable {
     let spacing: CGFloat
     let shadow: Double
     let breathes: Bool
+    let appears: Bool
     let clock: LyricsClock
     let offsetMs: Int32
 
     private func apply(_ view: DotsView) {
         view.follow(clock, offsetMs: offsetMs)
-        view.show(fromMs: fromMs, untilMs: untilMs, size: size, spacing: spacing, shadow: shadow, breathes: breathes)
+        view.show(fromMs: fromMs, untilMs: untilMs, size: size, spacing: spacing, shadow: shadow, breathes: breathes, appears: appears)
     }
 
     #if os(iOS)
@@ -702,6 +706,7 @@ private final class DotsView: LyricStageView {
     private var spacing: CGFloat = 0
     private var shade = 0.0
     private var breathes = false
+    private var appears = true
 
     /// One swell and settle, and the gathering at the end, in seconds.
     private static let breath = 3.0
@@ -712,11 +717,11 @@ private final class DotsView: LyricStageView {
     private static let enterStep = 0.16
     private static let enter = 0.62
 
-    func show(fromMs: Int64, untilMs: Int64, size: CGFloat, spacing: CGFloat, shadow: Double, breathes: Bool) {
+    func show(fromMs: Int64, untilMs: Int64, size: CGFloat, spacing: CGFloat, shadow: Double, breathes: Bool, appears: Bool) {
         guard (fromMs, untilMs, size, spacing, shadow) != (self.fromMs, self.untilMs, self.size, self.spacing, self.shade)
-            || breathes != self.breathes else { return }
+            || (breathes, appears) != (self.breathes, self.appears) else { return }
         (self.fromMs, self.untilMs, self.size, self.spacing, self.shade) = (fromMs, untilMs, size, spacing, shadow)
-        self.breathes = breathes
+        (self.breathes, self.appears) = (breathes, appears)
         rebuild()
     }
 
@@ -732,7 +737,7 @@ private final class DotsView: LyricStageView {
             let holder = CALayer()
             holder.frame = CGRect(x: CGFloat(index) * (size + spacing), y: (bounds.height - size) / 2, width: size, height: size)
             group.addSublayer(holder)
-            appear(holder, index: index)
+            if appears { appear(holder, index: index) }
             let dot = CALayer()
             dot.frame = holder.bounds
             dot.cornerRadius = size / 2

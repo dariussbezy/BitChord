@@ -103,7 +103,9 @@ struct LyricsPane: View {
     /// whose nominal time is `t` is shown when the adjusted clock reaches `t`,
     /// which is transport position `t + offset`. Seeking to `t` instead would put
     /// the listener a line behind every time they tapped one.
-    private func seekTarget(for row: LyricRow) -> Double {
+    /// Nil for a line nobody has heard yet: it does not say where it is sung.
+    private func seekTarget(for row: LyricRow) -> Double? {
+        guard row.timed else { return nil }
         let ms = max(0, row.timeMs + Swift.Int64(offsetMs))
         return Double(ms) / 1000.0
     }
@@ -205,13 +207,14 @@ struct LyricsPane: View {
         } else if row.isGap {
             LyricGapRow(
                 row: row,
-                open: focus.gap == row.id,
+                open: focus.gap == row.id || row.id > (focus.active.last ?? focus.lead - 1),
+                playing: focus.gap == row.id,
                 look: look(for: row, document: document, focus: focus, active: focus.gap == row.id),
                 offsetMs: offsetMs,
                 clock: clock,
                 onTap: { point in
                     if reveals(point) { onRevealControls?() }
-                    else if !picking { onSeek?(seekTarget(for: row)) }
+                    else if !picking, let target = seekTarget(for: row) { onSeek?(target) }
                 }
             )
         } else {
@@ -235,7 +238,7 @@ struct LyricsPane: View {
                     if reveals(point) { onRevealControls?(); return }
                     switch mode {
                     case .pick: toggleShareSelection(row.id)
-                    case .seek: onSeek?(seekTarget(for: row))
+                    case .seek: if let target = seekTarget(for: row) { onSeek?(target) }
                     }
                 }
             )
@@ -261,7 +264,7 @@ struct LyricsPane: View {
             .accessibilityHint(picking ? "Double-tap to add to the share card" : "")
             .accessibilityLabel([row.leadText, row.backingText].compactMap(\.self).joined(separator: ", "))
             .accessibilityAction(named: Text("Seek to lyric")) {
-                onSeek?(seekTarget(for: row))
+                if let target = seekTarget(for: row) { onSeek?(target) }
             }
             .accessibilityAction(named: Text(loopedRow == row.id ? "Stop Repeating" : "Repeat Line")) {
                 if onLoop != nil { toggleLoop(row) }

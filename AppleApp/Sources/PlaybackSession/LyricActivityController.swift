@@ -61,9 +61,19 @@ final class LyricActivityController {
     /// Of the four kilobytes an update may have.
     private static let roomForText = 2_400
 
+    /// Off until the listener asks for it.
+    var on: Bool { PlatformSettings.shared.getBoolean(key: Self.settingKey, default: false) }
+
+    /// From the player's menu. It shows with the next tick.
+    func toggle() {
+        PlatformSettings.shared.putBoolean(key: Self.settingKey, value: !on)
+        dismissed = false
+        retryAfter = .distantPast
+    }
+
     func tick(_ player: PlaybackController) {
         if !prepared { prepare() }
-        guard PlatformSettings.shared.getBoolean(key: Self.settingKey, default: true),
+        guard on,
               let song = player.current else { end(); return }
         if player.state == .stopped {
             // Between two songs this lasts a moment, and an activity ended in

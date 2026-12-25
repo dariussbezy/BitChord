@@ -325,10 +325,14 @@ extension PlaybackController {
     }
 
     /// The way back. A pinned track is held off the automatic search on purpose,
-    /// so nothing but this row will ever offer it a better copy again.
+    /// so nothing but this row will ever offer it a better copy again. Any other
+    /// track is looked for by itself as it starts, always at the best quality the
+    /// settings allow: there the row asks again, once that search is over and
+    /// when there is a source to ask.
     var canUpgradeQuality: Bool {
         guard let entry = current, let id = entry.videoId, entry.source.hasPrefix("yt:") else { return false }
-        return OriginalVersion.shared.isPinned(videoId: id) || playingYouTubesOwn
+        if OriginalVersion.shared.isPinned(videoId: id) { return true }
+        return playingYouTubesOwn && !racingLossless && QualityUpgrade.canSubstituteForYouTube()
     }
 
     /// Whether the currently playing source *is* YouTube's own stream for this

@@ -77,8 +77,8 @@ struct LyricTimeline {
     }
 
     /// `LyricFocus.startTimes`: an untimed line in a partly timed lyric sits
-    /// between the timed lines around it (a few seconds a line past the last
-    /// one) instead of reading as "started at zero", which made the last
+    /// between the timed lines around it (and still to come past the last one)
+    /// instead of reading as "started at zero", which made the last
     /// untimed line in the song the current one and threw the highlight to a
     /// chorus minutes away while BitChord was still timing the words.
     static func startTimes(_ lines: [LyricLineDto]) -> [Int64] {
@@ -101,14 +101,16 @@ struct LyricTimeline {
                 let steps = Int64(missing - previous)
                 starts[missing] = next < lines.count
                     ? base + max(raw[next] - base, 0) * steps / Int64(next - previous)
-                    : base + untimedLineMs * steps
+                    : base + notYetMs + steps
             }
             index = next
         }
         return starts
     }
 
-    private static let untimedLineMs: Int64 = 4_000
+    /// Where the lines after the last timed one stand: a day ahead, until they
+    /// are heard.
+    private static let notYetMs: Int64 = 86_400_000
 
     /// A missing line stamp falls back to the first word's.
     static func startMs(_ line: LyricLineDto) -> Int64 {
@@ -581,12 +583,14 @@ struct LyricRowView: View, Equatable {
     }
 }
 
-/// An instrumental break, counted out by three dots that light in turn. The row
-/// only stands open while the break is playing, so the list carries no hole
-/// through the verses either side of it.
+/// An instrumental break, counted out by three dots that light in turn. They
+/// wait among the coming lines, dim as those are, and leave with the break, so
+/// the verses already sung carry no hole.
 struct LyricGapRow: View {
     let row: LyricRow
+    /// The break is still to come, or playing.
     let open: Bool
+    let playing: Bool
     let look: LyricRowLook
     let offsetMs: Int32
     let clock: LyricsClock
@@ -599,9 +603,15 @@ struct LyricGapRow: View {
 
     var body: some View {
         ZStack(alignment: row.secondVoice ? .trailing : .leading) {
-            if open {
-                SweptDots(fromMs: row.timeMs, untilMs: row.untilMs, size: dot, spacing: spacing, breathes: !reduceMotion, clock: clock, offsetMs: offsetMs)
-                // The dots bring themselves in; a break joined half way fades up.
+            if open, !playing {
+                HStack(spacing: spacing) {
+                    ForEach(0..<3, id: \.self) { _ in Circle().frame(width: dot, height: dot) }
+                }
+                .foregroundStyle(.white.opacity(0.7))
+                .transition(.opacity)
+            }
+            if playing {
+                SweptDots(fromMs: row.timeMs, untilMs: row.untilMs, size: dot, spacing: spacing, breathes: !reduceMotion, appears: false, clock: clock, offsetMs: offsetMs)
                 .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.76, anchor: .leading))))
             }
         }
@@ -617,6 +627,7 @@ struct LyricGapRow: View {
         .animation(look.settle(reduceMotion: reduceMotion), value: look)
         // It closes on the page's own spring: the page is scrolling by then.
         .animation(reduceMotion ? LyricStyle.settleStill : open ? LyricStyle.gap : LyricStyle.settle, value: open)
+        .animation(reduceMotion ? LyricStyle.settleStill : LyricStyle.settle, value: playing)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Instrumental break")
         .accessibilityHint("Double-tap to seek to this break")

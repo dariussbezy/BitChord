@@ -11,6 +11,56 @@ struct LyricPage: Identifiable, Equatable {
     let next: String?
 }
 
+/// One picture on the pile: a page at rest, or on its way to the place of the
+/// page before it.
+struct LyricSheet: Identifiable, Equatable {
+    let id: Int
+    let from: Date
+    let page: LyricPage
+    /// The page it takes over from, while it is on its way.
+    var before: LyricPage?
+    var progress = 1.0
+
+    init(_ page: LyricPage) {
+        id = page.id * 10
+        from = page.from
+        self.page = page
+    }
+
+    private init(_ page: LyricPage, after before: LyricPage, step: Int, from: Date, progress: Double) {
+        id = page.id * 10 + step
+        self.from = from
+        self.page = page
+        self.before = before
+        self.progress = progress
+    }
+
+    /// An activity cannot animate by itself between two updates, so the way from
+    /// one line to the next is a row of pictures, each up for one step of it.
+    private static let steps = [0.26, 0.5, 0.7, 0.85, 0.95]
+    static let step = 0.055
+    /// The lines that get one. More are sent than are sung before the next
+    /// update, and iOS keeps a timer for every picture.
+    private static let moved = 5
+
+    static func moving(_ pages: [LyricPage]) -> [LyricSheet] {
+        pages.indices.flatMap { index -> [LyricSheet] in
+            let page = pages[index], rest = LyricSheet(page)
+            guard index > 0, index <= moved else { return [rest] }
+            let before = pages[index - 1]
+            let length = step * Double(steps.count)
+            // Two lines almost at once: no room to move between them.
+            guard page.from.timeIntervalSince(before.from) > length * 1.5 else { return [rest] }
+            return steps.enumerated().map { number, progress in
+                LyricSheet(
+                    page, after: before, step: number + 1,
+                    from: page.from.addingTimeInterval(Double(number) * step - length), progress: progress
+                )
+            } + [rest]
+        }
+    }
+}
+
 extension LyricActivityAttributes.ContentState {
     /// The lines, for where a whole one fits.
     var pages: [LyricPage] {
@@ -34,7 +84,7 @@ extension LyricActivityAttributes.ContentState {
     /// The same in pieces of two or three words, for beside the camera, where a
     /// line was cut off after its first ones. A line's pieces share its time by
     /// their length.
-    func pieces(limit: Int = 18) -> [LyricPage] {
+    func pieces(limit: Int = 14) -> [LyricPage] {
         let lines = [now] + ahead, names = self.names
         var made: [(id: Int, from: Date, text: String?)] = []
         for (index, line) in lines.enumerated() where made.count < limit {

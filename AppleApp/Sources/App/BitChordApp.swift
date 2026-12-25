@@ -578,6 +578,20 @@ final class AppModel {
         showPageFromPlayer(.detail(browseId: browseId, title: title))
     }
 
+    /// Open a browse page from a song's or a card's menu: over the player when
+    /// that is what is on screen, where a sheet of the window beneath it could
+    /// not appear.
+    @MainActor
+    func openFromMenu(browseId: String, title: String) {
+        #if os(iOS)
+        if nowPlayingPresented {
+            playerPath.append(.detail(browseId: browseId, title: title))
+            return
+        }
+        #endif
+        pendingDetail = .detail(browseId: browseId, title: title)
+    }
+
     /// A page opened from the player is one step forward from the player, so
     /// back returns to it — on every platform.
     ///
