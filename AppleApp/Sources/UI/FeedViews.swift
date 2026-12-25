@@ -706,7 +706,7 @@ struct ShelfScroller<Content: View>: View {
                 Image(systemName: forward ? "chevron.forward" : "chevron.backward")
                     .font(.body.weight(.semibold))
                     .frame(width: 34, height: 34)
-                    .background(.regularMaterial, in: .circle)
+                    .chromeGlass(in: Circle(), interactive: true)
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
             }
             .buttonStyle(.plain)

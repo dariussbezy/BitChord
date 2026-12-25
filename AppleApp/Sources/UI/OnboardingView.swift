@@ -293,8 +293,7 @@ struct OnboardingView: View {
         .padding(.leading, 10)
         .padding(.trailing, 22)
         .frame(minHeight: 64)
-        .background(.white.opacity(0.12), in: .capsule)
-        .background(.ultraThinMaterial, in: .capsule)
+        .artworkGlass(in: Capsule(), interactive: true, tint: .white.opacity(0.12))
         .overlay {
             Capsule().strokeBorder(.white.opacity(nameFocused ? 0.7 : 0.22), lineWidth: nameFocused ? 1.5 : 1)
         }
@@ -373,9 +372,7 @@ struct OnboardingView: View {
             Image(systemName: "chevron.backward")
                 .font(.system(size: 17, weight: .semibold))
                 .frame(width: 44, height: 44)
-                .background(.black.opacity(0.25), in: .circle)
-                .background(.ultraThinMaterial, in: .circle)
-                .overlay { Circle().strokeBorder(.white.opacity(0.22)) }
+                .artworkGlass(in: Circle(), interactive: true, tint: .black.opacity(0.25))
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)

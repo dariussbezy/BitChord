@@ -269,7 +269,7 @@ struct RecapStoryView: View {
                 .foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 36, height: 36)
-                .background(.ultraThinMaterial, in: Circle())
+                .artworkGlass(in: Circle(), interactive: true)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

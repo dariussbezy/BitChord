@@ -35,8 +35,8 @@ struct GlassCircleButton: View {
             }
             .foregroundStyle(.white)
             .frame(width: 34, height: 34)
-            // Upstream `CircleGlyph`'s disc: 18% white, 34% when active.
-            .background(.white.opacity(selected ? 0.34 : 0.18), in: Circle())
+            // Glass, with upstream `CircleGlyph`'s lighter disc when active.
+            .artworkGlass(in: Circle(), interactive: true, tint: selected ? .white.opacity(0.34) : nil)
             .contentShape(Circle())
             .animation(.easeInOut(duration: 0.18), value: selected)
         }

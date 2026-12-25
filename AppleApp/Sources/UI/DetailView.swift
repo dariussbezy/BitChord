@@ -574,7 +574,7 @@ struct DetailView: View {
         // navigation bar's, so the row carries no menu of its own.
         HStack(spacing: isArtist ? 24 : 12) {
             if isArtist {
-                CircleIconButton(icon: Image(.bchShuffle), label: String(localized: "Shuffle"), size: 52, veiled: true) {
+                CircleIconButton(icon: Image(.bchShuffle), label: String(localized: "Shuffle"), size: 52) {
                     controller.play(
                         page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) },
                         context: page.title, contextID: browseId, shuffleRequested: true, shuffleStart: true,
@@ -599,7 +599,6 @@ struct DetailView: View {
                     icon: Image(systemName: isSub ? "star.fill" : "star"),
                     label: isSub ? String(localized: "Unsubscribe") : String(localized: "Subscribe"),
                     size: 52,
-                    veiled: true,
                     disabled: subscription == nil || subscribing
                 ) {
                     if let subscription {
@@ -1805,9 +1804,6 @@ private struct CircleIconButton: View {
     let icon: Image
     let label: String
     var size: CGFloat = 46
-    /// Upstream's artist-row look: a light veil with a hairline edge rather
-    /// than the flat grey disc.
-    var veiled: Bool = false
     var active: Bool = false
     var activeColor: Color? = nil
     var disabled: Bool = false
@@ -1815,13 +1811,7 @@ private struct CircleIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Circle()
-                .fill(active ? (activeColor ?? .accentColor) : Color.primary.opacity(veiled ? 0.10 : 0.12))
-                .overlay {
-                    if veiled {
-                        Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                    }
-                }
+            Color.clear
                 .overlay {
                     icon
                         .renderingMode(.template)
@@ -1831,6 +1821,8 @@ private struct CircleIconButton: View {
                         .foregroundStyle(active ? Color.white : Color.primary)
                 }
                 .frame(width: size, height: size)
+                .chromeGlass(in: Circle(), interactive: true, tint: active ? (activeColor ?? .accentColor) : nil)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -1934,8 +1926,7 @@ private struct ShufflePill: View {
             }
             .padding(.horizontal, 20)
             .frame(height: size)
-            .background(.thinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+            .chromeGlass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Shuffle")
@@ -1952,14 +1943,15 @@ private struct CircleMenuButton<Content: View>: View {
         Menu {
             content()
         } label: {
-            Circle()
-                .fill(Color.primary.opacity(0.12))
+            Color.clear
                 .overlay {
                     Image(systemName: "ellipsis")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Color.primary)
                 }
                 .frame(width: size, height: size)
+                .chromeGlass(in: Circle(), interactive: true)
+                .contentShape(Circle())
         }
         #if os(macOS)
         // AppKit's borderless menu draws only a label's text and image, so

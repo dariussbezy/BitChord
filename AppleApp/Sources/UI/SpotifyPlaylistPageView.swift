@@ -391,8 +391,7 @@ private struct CircleIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Circle()
-                .fill(active ? (activeColor ?? .accentColor) : Color.primary.opacity(0.12))
+            Color.clear
                 .overlay {
                     icon
                         .renderingMode(.template)
@@ -402,6 +401,8 @@ private struct CircleIconButton: View {
                         .foregroundStyle(active ? Color.white : Color.primary)
                 }
                 .frame(width: size, height: size)
+                .chromeGlass(in: Circle(), interactive: true, tint: active ? (activeColor ?? .accentColor) : nil)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -473,8 +474,7 @@ private struct ShufflePill: View {
             }
             .padding(.horizontal, 20)
             .frame(height: size)
-            .background(.thinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+            .chromeGlass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(String(localized: "Shuffle"))

@@ -60,19 +60,23 @@ extension NowPlayingView {
             .transition(.opacity)
             .animation(.easeInOut(duration: 0.3), value: current?.id)
             Spacer(minLength: 10)
-            if auth.signedIn, current?.videoId != nil {
-                GlassCircleButton(
-                    system: controller.isLiked ? "star.fill" : "star",
-                    selected: controller.isLiked,
-                    label: controller.isLiked ? String(localized: "Remove from Liked") : String(localized: "Like")
-                ) {
-                    Haptics.play(.tap)
-                    controller.toggleLike()
+            ChromeGlassGroup {
+                HStack(spacing: 0) {
+                    if auth.signedIn, current?.videoId != nil {
+                        GlassCircleButton(
+                            system: controller.isLiked ? "star.fill" : "star",
+                            selected: controller.isLiked,
+                            label: controller.isLiked ? String(localized: "Remove from Liked") : String(localized: "Like")
+                        ) {
+                            Haptics.play(.tap)
+                            controller.toggleLike()
+                        }
+                        .help(controller.isLiked ? "Remove from Liked Music" : "Like")
+                        .padding(.trailing, 8)
+                    }
+                    moreMenu
                 }
-                .help(controller.isLiked ? "Remove from Liked Music" : "Like")
-                .padding(.trailing, 8)
             }
-            moreMenu
         }
         .padding(.horizontal, 24)
     }
@@ -329,8 +333,8 @@ extension NowPlayingView {
             .buttonStyle(.plain)
             .accessibilityLabel(party.inParty ? "People listening" : "Listen Together")
         }
-        .background(.white.opacity(0.12))
         .clipShape(Capsule())
+        .artworkGlass(in: Capsule(), interactive: true)
         .accessibilityElement(children: .contain)
     }
 
@@ -427,8 +431,8 @@ extension NowPlayingView {
                 ? "AutoMix blends the end of one track into the next"
                 : "AutoMix off, tracks change at the end")
         }
-        .background(.white.opacity(0.12))
         .clipShape(Capsule())
+        .artworkGlass(in: Capsule(), interactive: true)
         .accessibilityElement(children: .contain)
     }
 

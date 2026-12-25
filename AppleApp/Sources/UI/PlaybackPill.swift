@@ -744,21 +744,20 @@ struct PlaybackPill: View {
             } else if sizeClass == .regular {
                 // Over the library the pill has artwork under it, so on iPad
                 // (where it floats in a safeAreaInset with no system accessory
-                // container) use regular material with the system background
-                // colour beneath — matching the Mac pill's frosted texture so
-                // album sleeves beneath don't bleed through the controls.
-                content
-                    .background {
-                        if reduceTransparency {
-                            Capsule().fill(Color(uiColor: .secondarySystemBackground))
-                        } else {
-                            Capsule().fill(Color(uiColor: .systemBackground).opacity(0.55))
-                                .background(.regularMaterial, in: Capsule())
-                        }
+                // container) use glass carrying the system background colour,
+                // so album sleeves beneath don't bleed through the controls.
+                Group {
+                    if reduceTransparency {
+                        content
+                            .background { Capsule().fill(Color(uiColor: .secondarySystemBackground)) }
+                            .clipShape(Capsule())
+                    } else {
+                        content
+                            .clipShape(Capsule())
+                            .chromeGlass(in: Capsule(), tint: Color(uiColor: .systemBackground).opacity(0.55))
                     }
-                    .overlay { Capsule().stroke(.white.opacity(0.12), lineWidth: 0.5) }
-                    .clipShape(Capsule())
-                    .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+                }
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
             } else {
                 content
                     .background { Capsule().fill(fill) }

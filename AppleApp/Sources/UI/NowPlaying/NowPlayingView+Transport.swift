@@ -301,7 +301,7 @@ extension NowPlayingView {
                 .scaledFont(size: 15, weight: .semibold)
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(.white.opacity(0.18), in: Circle())
+                .artworkGlass(in: Circle(), interactive: true)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -337,7 +337,7 @@ extension NowPlayingView {
                 .scaledFont(size: 15, weight: .semibold)
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(.white.opacity(0.18), in: Circle())
+                .artworkGlass(in: Circle(), interactive: true)
                 .contentShape(Circle())
         }
         // .fixed keeps the menu's top-to-bottom order even when it opens

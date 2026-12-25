@@ -389,7 +389,7 @@ struct UpNextPane: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .artworkGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     // MARK: - Undo notice
@@ -412,7 +412,7 @@ struct UpNextPane: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
+        .artworkGlass(in: Capsule())
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -979,7 +979,7 @@ struct UpNextPane: View {
                     .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
-                    .background(.white.opacity(0.14), in: Circle())
+                    .artworkGlass(in: Circle(), interactive: true)
             }
             .buttonStyle(.plain)
             .help("More")

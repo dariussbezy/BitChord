@@ -225,10 +225,7 @@ private struct ToastBanner: View {
         .padding(.horizontal, 14)
         // A capsule only suits one line; a wrapped message in one has its
         // first and last lines cut into by the ends.
-        .background(.regularMaterial, in: shape)
-        .overlay {
-            shape.strokeBorder(.separator.opacity(0.5), lineWidth: 0.5)
-        }
+        .chromeGlass(in: shape)
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .frame(maxWidth: 420)
         // The whole message on hover too, as issue 17 asked.

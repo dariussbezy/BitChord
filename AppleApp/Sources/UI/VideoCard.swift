@@ -299,10 +299,8 @@ struct VideoGlassBackground: ViewModifier {
         if reduceTransparency || contrast == .increased {
             content.background(Color.black.opacity(0.78), in: shape)
         } else {
-            // Material over the dark tint, as the controls always looked.
-            content
-                .background(.ultraThinMaterial, in: shape)
-                .background(Color.black.opacity(0.22), in: shape)
+            // Darkened, so white glyphs stay legible over a bright frame.
+            content.artworkGlass(in: shape, interactive: true, tint: .black.opacity(0.22))
         }
     }
 }
@@ -401,7 +399,7 @@ struct VideoNoticeCaption: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: Capsule())
+            .artworkGlass(in: Capsule())
             .accessibilityIdentifier("player.musicVideoNotice")
             .onAppear { announce() }
             .onChange(of: notice) { _, _ in announce() }
