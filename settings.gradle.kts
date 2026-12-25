@@ -10,11 +10,14 @@ pluginManagement {
     // plugin onto the classpath: 1.0.7 is the one for 2.4.21, and a newer one
     // would silently raise the build back to 2.5.
     val macIntel = providers.gradleProperty("bitchord.macIntel").orNull == "true"
-    val kotlinVersion = if (macIntel) "2.4.21" else "2.5.0"
+    // 2.5 also no longer runs on an Intel Mac, so one building the iPhone framework
+    // (-Pbitchord.intelHost=true) needs 2.4 as well.
+    val olderKotlin = macIntel || providers.gradleProperty("bitchord.intelHost").orNull == "true"
+    val kotlinVersion = if (olderKotlin) "2.4.21" else "2.5.0"
     plugins {
         kotlin("multiplatform") version kotlinVersion
         kotlin("plugin.serialization") version kotlinVersion
-        id("com.rickclephas.kmp.nativecoroutines") version if (macIntel) "1.0.7" else "1.0.8"
+        id("com.rickclephas.kmp.nativecoroutines") version if (olderKotlin) "1.0.7" else "1.0.8"
     }
 }
 

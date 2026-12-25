@@ -37,6 +37,9 @@ GRADLE_ARGS=()
 if [ "${BITCHORD_MAC_INTEL:-0}" = 1 ]; then
   FRAMEWORKS=AppleApp/Frameworks-intel
   GRADLE_ARGS=(-Pbitchord.macIntel=true)
+elif [ "$(uname -s) $(uname -m)" = "Darwin x86_64" ]; then
+  # An Intel Mac can only build the iPhone framework, and with an older Kotlin.
+  GRADLE_ARGS=(-Pbitchord.intelHost=true)
 fi
 ./gradlew ${GRADLE_ARGS[@]+"${GRADLE_ARGS[@]}"} ":shared:assembleBitChordShared${VARIANT}XCFramework"
 

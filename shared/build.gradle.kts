@@ -14,6 +14,8 @@ plugins {
 // The Intel Mac framework is a build of its own, on an older Kotlin; see
 // settings.gradle.kts.
 val macIntel = providers.gradleProperty("bitchord.macIntel").orNull == "true"
+// The iPhone framework alone, built on an Intel Mac.
+val intelHost = providers.gradleProperty("bitchord.intelHost").orNull == "true"
 
 kotlin {
     // One combined XCFramework consumed by AppleApp (spec §1.1).
@@ -22,6 +24,8 @@ kotlin {
     val targets = if (macIntel) {
         // By name: Kotlin 2.5 refuses to compile a script that mentions the call.
         listOf(javaClass.getMethod("macosX64").invoke(this) as KotlinNativeTarget)
+    } else if (intelHost) {
+        listOf(iosArm64())
     } else {
         listOf(iosArm64(), iosSimulatorArm64(), macosArm64())
     }
@@ -48,7 +52,7 @@ kotlin {
             implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.3")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-            implementation("com.rickclephas.kmp:kmp-nativecoroutines-core:${if (macIntel) "1.0.7" else "1.0.8"}")
+            implementation("com.rickclephas.kmp:kmp-nativecoroutines-core:${if (macIntel || intelHost) "1.0.7" else "1.0.8"}")
             // sqldelight: add only if upstream Room usage is confirmed (spec §1.1).
         }
 

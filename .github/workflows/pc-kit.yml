@@ -1,0 +1,62 @@
+# What a PC cannot make for the iPhone app, made on whichever Mac is free: the
+# Kotlin framework, the audio engine and the Xcode project. None of it uses the
+# iOS 27 SDK. xtool then builds the app itself on the PC, with Xcode 27.
+name: PC kit
+
+on:
+  push:
+    branches: ['xtool/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-26, host: aarch64-apple-darwin }
+          - { mac: macos-26-intel, host: x86_64-apple-darwin }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install the tools
+        run: |
+          xcodebuild -version
+          rustup target add ${{ matrix.host }} aarch64-apple-ios
+          command -v cmake >/dev/null || brew install cmake
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+
+      - name: Build the audio engine
+        run: NATIVE_TARGETS="${{ matrix.host }} aarch64-apple-ios" scripts/build-native-core.sh
+
+      - name: Build the shared framework
+        run: CONFIG=release scripts/build-shared-framework.sh
+
+      - name: Pack the project
+        run: |
+          (cd AppleApp && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate --spec project.yml)
+          printf 'version: 1\nproject: BitChord.xcodeproj\n' > AppleApp/xtool.yml
+          # A tar keeps the links and permissions a workflow artifact drops.
+          tar -czf BitChord-pc-kit.tar.gz --exclude AppleApp/tests AppleApp
+          ls -lh BitChord-pc-kit.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BitChord-pc-kit-${{ matrix.mac }}
+          path: BitChord-pc-kit.tar.gz
+          if-no-files-found: error
+          retention-days: 14
