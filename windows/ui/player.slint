@@ -182,7 +182,7 @@ component LineView {
         height: self.preferred-height;
         spacing: 6px;
         opacity: !Play.lyrics-synced || root.active ? 1 : touch.has-hover ? 0.62 : root.away < 0 ? 0.30 : root.away == 1 ? 0.30 : root.away == 2 ? 0.24 : 0.19;
-        animate opacity { duration: 420ms; easing: ease-out; }
+        animate opacity { duration: Play.calm ? 0ms : 420ms; easing: ease-out; }
         if root.line.gap: Dots {
             active: root.active;
             done: root.active ? (Play.clock - root.line.start) / max(1, root.line.end - root.line.start) : 0;
@@ -244,7 +244,7 @@ component LyricsView {
         height: root.height;
         content-width: root.width;
         content-height: lines.preferred-height;
-        animate content-y { duration: root.browsing ? 0ms : 620ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
+        animate content-y { duration: root.browsing || Play.calm ? 0ms : 620ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
         flicked => { root.browsing = true; back.running = false; back.running = true; }
         lines := VerticalLayout {
             width: root.width;
@@ -391,7 +391,7 @@ export component FullPlayer {
 
     Rectangle { background: #17171b; }
     Image { width: 100%; height: 100%; source: Play.backdrop-a; image-fit: ImageFit.cover; }
-    Image { width: 100%; height: 100%; source: Play.backdrop-b; image-fit: ImageFit.cover; opacity: Play.backdrop-turn ? 1 : 0; animate opacity { duration: 900ms; easing: ease-in-out; } }
+    Image { width: 100%; height: 100%; source: Play.backdrop-b; image-fit: ImageFit.cover; opacity: Play.backdrop-turn ? 1 : 0; animate opacity { duration: Play.calm ? 0ms : 900ms; easing: ease-in-out; } }
     Rectangle { background: #00000042; }
     // Keeps clicks from falling through to the page.
     TouchArea { }
@@ -417,7 +417,7 @@ export component FullPlayer {
                     drop-shadow-color: #00000088;
                     transform-scale-x: Play.playing ? 1 : 0.86;
                     transform-scale-y: Play.playing ? 1 : 0.86;
-                    animate transform-scale-x, transform-scale-y { duration: 560ms; easing: spring(0.25); }
+                    animate transform-scale-x, transform-scale-y { duration: Play.calm ? 0ms : 560ms; easing: spring(0.25); }
                     Art { url: Play.art; px: 1000; radius: 14px; }
                 }
             }

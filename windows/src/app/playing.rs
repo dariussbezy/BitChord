@@ -426,7 +426,12 @@ impl App {
         }
         self.away_checked.set(Instant::now());
         let settings = store::settings();
-        self.resting.set(settings.game_mode && system::game_running());
+        let calm = settings.game_mode && system::game_running();
+        self.resting.set(calm);
+        self.with(|w| w.global::<Play>().set_calm(calm));
+        if let Some(floating) = self.floating.borrow().as_ref() {
+            floating.global::<Play>().set_calm(calm);
+        }
         if let Some(volume) = system::app_volume().filter(|_| !settings.usb_dac) {
             // The volume mixer of Windows and this slider are one and the same.
             if (volume - settings.volume).abs() > 0.004 {

@@ -173,6 +173,8 @@ export struct LyricLine {
 export enum Side { none, lyrics, queue }
 
 export global Play {
+    // A game is in front: things change without moving.
+    in property <bool> calm;
     in property <bool> has-song;
     in property <string> song;
     in property <string> title;

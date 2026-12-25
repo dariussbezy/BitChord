@@ -136,13 +136,21 @@ pub fn load(page: &str) -> Result<Loaded> {
 
 /// The rest of a page: more shelves, or more songs of its list.
 pub fn load_more(page: &str, token: &str) -> Result<Loaded> {
-    let answer = innertube::more(token)?;
-    if page.starts_with("playlist:") || page == "songs" {
-        let (songs, more) = parser::more_songs(&answer);
-        return Ok(Loaded { sections: vec![Section::Songs { songs, numbered: false }], more, ..Loaded::default() });
+    let ask = || -> Result<Loaded> {
+        let answer = innertube::more(token)?;
+        if page.starts_with("playlist:") || page == "songs" {
+            let (songs, more) = parser::more_songs(&answer);
+            let sections = if songs.is_empty() { Vec::new() } else { vec![Section::Songs { songs, numbered: false }] };
+            return Ok(Loaded { sections, more, ..Loaded::default() });
+        }
+        let feed = parser::feed(&answer);
+        Ok(Loaded { sections: shelves(feed.shelves), more: feed.more, ..Loaded::default() })
+    };
+    // Now and then YouTube Music answers with nothing; asked again, it has the page.
+    match ask()? {
+        empty if empty.sections.is_empty() => ask(),
+        page => Ok(page),
     }
-    let feed = parser::feed(&answer);
-    Ok(Loaded { sections: shelves(feed.shelves), more: feed.more, ..Loaded::default() })
 }
 
 fn home(params: &str) -> Result<Loaded> {

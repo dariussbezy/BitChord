@@ -32,8 +32,8 @@ export component FloatingLyrics inherits Window {
             opacity: self.away == 0 ? 1 : self.away == 1 ? 0.42 : 0;
             transform-scale-x: self.away == 0 ? 1 : 0.68;
             transform-scale-y: self.away == 0 ? 1 : 0.68;
-            animate y, transform-scale-x, transform-scale-y { duration: 480ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
-            animate opacity { duration: 260ms; }
+            animate y, transform-scale-x, transform-scale-y { duration: Play.calm ? 0ms : 480ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
+            animate opacity { duration: Play.calm ? 0ms : 260ms; }
             Text {
                 text: line;
                 font-size: 23px;
