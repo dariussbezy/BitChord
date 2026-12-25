@@ -205,16 +205,41 @@ extension View {
 /// setting outranks the OS version.
 struct ChromeGlass<S: Shape>: ViewModifier {
     let shape: S
+    /// Answers a touch the way the system's own glass controls do. For things
+    /// that are pressed, not for the bars they sit in.
+    var interactive = false
+    /// Colour carried in the glass itself, for a control that is on.
+    var tint: Color?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if reduceTransparency {
-            content.background(shape.fill(Theme.Materials.opaque))
+            content
+                .background { if let tint { shape.fill(tint) } }
+                .background(shape.fill(Theme.Materials.opaque))
         } else if #available(iOS 26.0, macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
+            content.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            content.background(shape.fill(.ultraThinMaterial))
+            content
+                .background { if let tint { shape.fill(tint) } }
+                .background(shape.fill(.ultraThinMaterial))
+        }
+    }
+}
+
+/// Neighbouring glass controls drawn as one: they share a single sample of what
+/// is behind them, where each on its own would take one. Before 26 it is only
+/// its content.
+struct ChromeGlassGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            // No spacing: the shapes stay apart instead of melting together.
+            GlassEffectContainer(spacing: 0) { content }
+        } else {
+            content
         }
     }
 }
@@ -243,8 +268,15 @@ struct ToolbarChrome<S: Shape>: ViewModifier {
 
 extension View {
     /// Draws the chrome fill in `shape` behind this view.
-    func chromeGlass<S: Shape>(in shape: S) -> some View {
-        modifier(ChromeGlass(shape: shape))
+    func chromeGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+        modifier(ChromeGlass(shape: shape, interactive: interactive, tint: tint))
+    }
+
+    /// [chromeGlass] over artwork or video, where the glyphs are white in either
+    /// appearance: in light mode the plain one turns pale under them.
+    func artworkGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+        chromeGlass(in: shape, interactive: interactive, tint: tint)
+            .environment(\.colorScheme, .dark)
     }
 
     /// [chromeGlass] for a control inside a toolbar item; see [ToolbarChrome].

@@ -55,7 +55,7 @@ struct LyricsVersionButtons: View {
             }
             .frame(width: 36, height: 36)
             .background(.white.opacity(on ? 0.85 : 0), in: Circle())
-            .chromeGlass(in: Circle())
+            .artworkGlass(in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Circle())
         }

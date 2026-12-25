@@ -30,6 +30,8 @@ struct LyricSweepLook: Equatable {
     var feather: CGFloat
     /// A note held at least this long glows; quick syllables never do.
     var heldNoteMs: Int64
+    /// Held notes also grow a little while they last.
+    var swells = false
     /// Keeps white words legible over a bright cover.
     var shadow: Double = 0
 }
@@ -60,12 +62,15 @@ struct SweptDots: View {
     let size: CGFloat
     let spacing: CGFloat
     var shadow: Double = 0
+    /// The dots swell and settle together while they wait, and gather and go
+    /// just before the singing starts again.
+    var breathes = false
     let clock: LyricsClock
     let offsetMs: Int32
 
     var body: some View {
         DotLayers(fromMs: fromMs, untilMs: untilMs, size: size, spacing: spacing,
-                  shadow: shadow, clock: clock, offsetMs: offsetMs)
+                  shadow: shadow, breathes: breathes, clock: clock, offsetMs: offsetMs)
             .frame(width: size * 3 + spacing * 2, height: size)
             .allowsHitTesting(false)
     }
@@ -108,12 +113,13 @@ private struct DotLayers: LayerRepresentable {
     let size: CGFloat
     let spacing: CGFloat
     let shadow: Double
+    let breathes: Bool
     let clock: LyricsClock
     let offsetMs: Int32
 
     private func apply(_ view: DotsView) {
         view.follow(clock, offsetMs: offsetMs)
-        view.show(fromMs: fromMs, untilMs: untilMs, size: size, spacing: spacing, shadow: shadow)
+        view.show(fromMs: fromMs, untilMs: untilMs, size: size, spacing: spacing, shadow: shadow, breathes: breathes)
     }
 
     #if os(iOS)
@@ -290,6 +296,7 @@ private class LyricStageView: LayerHost {
 // MARK: - Words
 
 private final class WordsView: LyricStageView {
+    private static let shortestLift = 0.25
     private var text = Text(verbatim: "")
     private var look: LyricSweepLook?
     private var environment = EnvironmentValues()
@@ -336,13 +343,22 @@ private final class WordsView: LyricStageView {
 
             if look.rise > 0 {
                 // Up in the first third of the word, and it stays up for the
-                // rest of the line.
+                // rest of the line. A quick syllable takes longer than its
+                // third: a rise of a frame or two is a jump.
                 holder.setValue(up(look.rise), forKeyPath: "transform.translation.y")
                 let lift = CABasicAnimation(keyPath: "transform.translation.y")
                 lift.fromValue = 0
                 lift.toValue = up(look.rise)
                 lift.timingFunction = CAMediaTimingFunction(controlPoints: 0.215, 0.61, 0.355, 1)
-                animate(holder, lift, from: timing.startMs, for: seconds / 3)
+                animate(holder, lift, from: timing.startMs, for: max(seconds / 3, Self.shortestLift))
+            }
+
+            if look.swells, timing.endMs - timing.startMs >= look.heldNoteMs {
+                // The longer the note, the more it grows; back to size as it ends.
+                let grown = min(LyricStyle.heldSwell * seconds, LyricStyle.heldSwellMax)
+                let swell = CAKeyframeAnimation(keyPath: "transform.scale")
+                swell.values = (0...12).map { 1 + grown * sin(Double.pi * Double($0) / 12) }
+                animate(holder, swell, from: timing.startMs, for: seconds)
             }
 
             if let glow = word.glow {
@@ -525,10 +541,17 @@ private final class DotsView: LyricStageView {
     private var size: CGFloat = 0
     private var spacing: CGFloat = 0
     private var shade = 0.0
+    private var breathes = false
 
-    func show(fromMs: Int64, untilMs: Int64, size: CGFloat, spacing: CGFloat, shadow: Double) {
-        guard (fromMs, untilMs, size, spacing, shadow) != (self.fromMs, self.untilMs, self.size, self.spacing, self.shade) else { return }
+    /// One swell and settle, and the gathering at the end, in seconds.
+    private static let breath = 3.0
+    private static let exit = 0.6
+
+    func show(fromMs: Int64, untilMs: Int64, size: CGFloat, spacing: CGFloat, shadow: Double, breathes: Bool) {
+        guard (fromMs, untilMs, size, spacing, shadow) != (self.fromMs, self.untilMs, self.size, self.spacing, self.shade)
+            || breathes != self.breathes else { return }
         (self.fromMs, self.untilMs, self.size, self.spacing, self.shade) = (fromMs, untilMs, size, spacing, shadow)
+        self.breathes = breathes
         rebuild()
     }
 
@@ -536,6 +559,10 @@ private final class DotsView: LyricStageView {
         stage.sublayers?.forEach { $0.removeFromSuperlayer() }
         baseMs = fromMs
         let each = max(1, untilMs - fromMs) / 3
+        let group = CALayer()
+        group.frame = CGRect(origin: .zero, size: bounds.size)
+        stage.addSublayer(group)
+        breathe(group)
         for index in 0..<3 {
             let dot = CALayer()
             dot.frame = CGRect(x: CGFloat(index) * (size + spacing), y: (bounds.height - size) / 2, width: size, height: size)
@@ -552,7 +579,36 @@ private final class DotsView: LyricStageView {
             light.fromValue = 0.25
             light.toValue = 1
             animate(dot, light, from: fromMs + Int64(index) * each, for: Double(each) / 1000)
-            stage.addSublayer(dot)
+            group.addSublayer(dot)
         }
+    }
+
+    /// Whole breaths up to the exit, so the dots are at rest when they gather:
+    /// a last swell, then down to nothing as the line comes in.
+    private func breathe(_ group: CALayer) {
+        let total = Double(untilMs - fromMs) / 1000
+        let waiting = total - Self.exit
+        // A break too short to take a breath only counts itself out.
+        guard breathes, waiting >= Self.breath else { return }
+        let breaths = (waiting / Self.breath).rounded(.down)
+        let points = Int(breaths) * 12
+        let peak = (waiting + Self.exit * 0.45) / total
+        var sizes: [Double] = [], times: [Double] = []
+        for point in 0...points {
+            sizes.append(1 + 0.07 * (1 - cos(2 * Double.pi * Double(point) / 12)))
+            times.append(Double(point) / Double(points) * waiting / total)
+        }
+        sizes += [1.22, 0.4]
+        times += [peak, 1]
+        let scale = CAKeyframeAnimation(keyPath: "transform.scale")
+        scale.values = sizes
+        scale.keyTimes = times.map { NSNumber(value: $0) }
+        animate(group, scale, from: fromMs, for: total)
+        // Gone from here on: the row is closing.
+        group.opacity = 0
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [1, 1, 0]
+        fade.keyTimes = [0, NSNumber(value: peak), 1]
+        animate(group, fade, from: fromMs, for: total)
     }
 }

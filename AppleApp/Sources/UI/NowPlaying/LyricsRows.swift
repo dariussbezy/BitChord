@@ -360,14 +360,24 @@ final class LyricsDocumentCache {
 
 // MARK: - Look
 
-/// Upstream's lyric motion constants (PlayerLyrics.kt), so the two apps move alike.
+/// The lyric list's look and motion. The falloff is upstream's (PlayerLyrics.kt);
+/// the movement follows Apple Music: the page springs to the next line and the
+/// lines below come after it one by one.
 enum LyricStyle {
-    /// One curve for the dim, the blur, the scale and the scroll.
-    static let settle = Animation.timingCurve(0.41, 0, 0.12, 0.99, duration: 0.4)
+    /// One spring for the dim, the blur, the scale and the scroll.
+    static let settle = Animation.spring(response: 0.55, dampingFraction: 0.86)
+    /// The same change without the travel, for Reduce Motion.
+    static let settleStill = Animation.easeInOut(duration: 0.25)
+    /// How much later each line below the sung one sets off, and how far it
+    /// hangs back to have that way to go.
+    static let cascadeDelay = 0.035
+    static let cascadeDrop: CGFloat = 7
+    /// Lines further down move together; they are out of sight on a phone.
+    static let cascadeReach = 6
     static let falloffAlpha: [Double] = [1, 0.8, 0.7, 0.58, 0.46]
     static let falloffAlphaPhone: [Double] = [1, 0.74, 0.6, 0.48, 0.4, 0.34]
     static let falloffBlur: [CGFloat] = [0, 1, 1, 1.7, 2.4]
-    static let inactiveScale: CGFloat = 0.98
+    static let inactiveScale: CGFloat = 0.95
     static let browsingAlpha = 0.8
     static let unsungAlpha = 0.45
     static let backingAlpha = 0.72
@@ -375,7 +385,10 @@ enum LyricStyle {
     static let subScale: CGFloat = 0.55
     static let subAlpha = 0.72
     static let wipeFeather: CGFloat = 30
-    static let wordRise: CGFloat = 2
+    static let wordRise: CGFloat = 3
+    /// How much a held note grows for each second it is held, and at most.
+    static let heldSwell = 0.03
+    static let heldSwellMax = 0.06
     static let glowAlpha = 0.62
     static let glowRadius: CGFloat = 6
     /// How far past the words a glow is still seen.
@@ -392,6 +405,15 @@ struct LyricRowLook: Equatable {
     var alpha: Double
     var blur: CGFloat
     var scale: CGFloat
+    /// How many lines below the sung one this is, up to [LyricStyle.cascadeReach].
+    var step = 0
+
+    /// Only an offset, so the list's layout and what it scrolls to never move.
+    var drop: CGFloat { CGFloat(step) * LyricStyle.cascadeDrop }
+
+    func settle(reduceMotion: Bool) -> Animation {
+        reduceMotion ? LyricStyle.settleStill : LyricStyle.settle.delay(Double(step) * LyricStyle.cascadeDelay)
+    }
 }
 
 // MARK: - Views
@@ -463,6 +485,7 @@ struct LyricRowView: View, Equatable {
     let clock: LyricsClock
     /// Where on the page the tap landed.
     let onTap: (CGPoint) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: LyricRowView, rhs: LyricRowView) -> Bool {
         lhs.row.id == rhs.row.id && lhs.document == rhs.document && lhs.sub == rhs.sub && lhs.active == rhs.active &&
@@ -509,7 +532,8 @@ struct LyricRowView: View, Equatable {
         .scaleEffect(look.scale, anchor: trailingSide ? .trailing : .leading)
         .opacity(look.alpha)
         .blur(radius: look.blur)
-        .animation(LyricStyle.settle, value: look)
+        .offset(y: look.drop)
+        .animation(look.settle(reduceMotion: reduceMotion), value: look)
     }
 
     @ViewBuilder
@@ -517,9 +541,12 @@ struct LyricRowView: View, Equatable {
         Group {
             if active, let swept {
                 SweptLine(text: swept, clock: clock, offsetMs: offsetMs, look: LyricSweepLook(
-                    unsungAlpha: unsung, rise: LyricStyle.wordRise,
-                    glowAlpha: glow ? LyricStyle.glowAlpha : 0, glowRadius: LyricStyle.glowRadius,
-                    feather: LyricStyle.wipeFeather, heldNoteMs: LyricStyle.heldNoteMs
+                    // Under Reduce Motion only the sweep stays: it is what
+                    // says which word is being sung.
+                    unsungAlpha: unsung, rise: reduceMotion ? 0 : LyricStyle.wordRise,
+                    glowAlpha: glow && !reduceMotion ? LyricStyle.glowAlpha : 0, glowRadius: LyricStyle.glowRadius,
+                    feather: LyricStyle.wipeFeather, heldNoteMs: LyricStyle.heldNoteMs,
+                    swells: glow && !reduceMotion
                 ))
             } else {
                 Text(verbatim: plain)
@@ -544,6 +571,7 @@ struct LyricGapRow: View {
     let clock: LyricsClock
     /// Where on the page the tap landed.
     let onTap: (CGPoint) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let dot: CGFloat = 13
     private let spacing: CGFloat = 5
@@ -551,7 +579,7 @@ struct LyricGapRow: View {
     var body: some View {
         ZStack(alignment: row.secondVoice ? .trailing : .leading) {
             if open {
-                SweptDots(fromMs: row.timeMs, untilMs: row.untilMs, size: dot, spacing: spacing, clock: clock, offsetMs: offsetMs)
+                SweptDots(fromMs: row.timeMs, untilMs: row.untilMs, size: dot, spacing: spacing, breathes: !reduceMotion, clock: clock, offsetMs: offsetMs)
                 .transition(.opacity.combined(with: .scale(scale: 0.76, anchor: .leading)))
             }
         }
@@ -563,7 +591,9 @@ struct LyricGapRow: View {
         .onTapGesture(coordinateSpace: .named(LyricStyle.page), perform: onTap)
         .opacity(look.alpha)
         .blur(radius: look.blur)
-        .animation(LyricStyle.settle, value: open)
+        .offset(y: look.drop)
+        .animation(look.settle(reduceMotion: reduceMotion), value: look)
+        .animation(reduceMotion ? LyricStyle.settleStill : LyricStyle.settle, value: open)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Instrumental break")
         .accessibilityHint("Double-tap to seek to this break")

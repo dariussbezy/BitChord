@@ -206,7 +206,7 @@ struct LyricStripView: View {
             .accessibilityLabel("Instrumental break")
         } else {
             SweptDots(fromMs: row.timeMs, untilMs: row.untilMs, size: LyricStripStyle.dotSize,
-                      spacing: LyricStripStyle.dotSpacing, shadow: 0.4, clock: clock, offsetMs: offsetMs)
+                      spacing: LyricStripStyle.dotSpacing, shadow: 0.4, breathes: true, clock: clock, offsetMs: offsetMs)
                 .frame(maxWidth: .infinity, minHeight: LyricStripStyle.fontSize + 4, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Instrumental break")

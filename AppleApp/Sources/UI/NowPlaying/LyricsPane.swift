@@ -81,6 +81,7 @@ struct LyricsPane: View {
     @State private var focus = LyricFocusState()
     @State private var cache = LyricsDocumentCache()
     @AppStorage("lyrics_blur") private var lyricsBlur = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -135,18 +136,23 @@ struct LyricsPane: View {
     /// How a row sits in the stack, by its distance from the line being sung.
     private func look(for row: LyricRow, document: PreparedLyrics, focus: LyricFocusState, active: Bool) -> LyricRowLook {
         guard document.synced else { return LyricRowLook(alpha: 0.95, blur: 0, scale: 1) }
-        guard row.timed else { return LyricRowLook(alpha: 0.9, blur: 0, scale: 1) }
-        if active { return LyricRowLook(alpha: 1, blur: 0, scale: 1) }
-        if reading { return LyricRowLook(alpha: LyricStyle.browsingAlpha, blur: 0, scale: LyricStyle.inactiveScale) }
+        // Lines above the sung one lead the way; those below follow in turn.
+        // Every row counts, sung or untimed: one left out of the count would sit
+        // where the row above it hangs down to.
+        let step = reduceMotion ? 0 : min(max(0, row.id - focus.lead), LyricStyle.cascadeReach)
+        guard row.timed else { return LyricRowLook(alpha: 0.9, blur: 0, scale: 1, step: step) }
+        if active { return LyricRowLook(alpha: 1, blur: 0, scale: 1, step: step) }
+        if reading { return LyricRowLook(alpha: LyricStyle.browsingAlpha, blur: 0, scale: LyricStyle.inactiveScale, step: step) }
         let falloff = phoneColumn ? LyricStyle.falloffAlphaPhone : LyricStyle.falloffAlpha
         let distance = abs(row.id - focus.lead)
-        let blur = lyricsBlur
+        let blur = lyricsBlur && !ThermalRelief.shared.hot
             ? LyricStyle.falloffBlur[min(distance, LyricStyle.falloffBlur.count - 1)]
             : 0
         return LyricRowLook(
             alpha: falloff[min(distance, falloff.count - 1)],
             blur: blur,
-            scale: LyricStyle.inactiveScale
+            scale: LyricStyle.inactiveScale,
+            step: step
         )
     }
 
@@ -260,7 +266,7 @@ struct LyricsPane: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 18)
                                 .frame(minHeight: 36)
-                                .background(.white.opacity(0.14), in: .capsule)
+                                .artworkGlass(in: Capsule(), interactive: true)
                                 .contentShape(.capsule)
                         }
                         .buttonStyle(.plain)
@@ -297,6 +303,8 @@ struct LyricsPane: View {
                             }
                             .padding(.horizontal, 2 + LyricStyle.glowReach)
                             .padding(.vertical, 20)
+                            // Room for how far the last lines hang back.
+                            .padding(.bottom, CGFloat(LyricStyle.cascadeReach) * LyricStyle.cascadeDrop)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .scrollIndicators(.never)
@@ -335,7 +343,7 @@ struct LyricsPane: View {
                             // snaps back to the playhead as soon as they let go
                             // is a list nobody can look anything up in.
                             guard !reading else { return }
-                            withAnimation(LyricStyle.settle) {
+                            withAnimation(reduceMotion ? LyricStyle.settleStill : LyricStyle.settle) {
                                 proxy.scrollTo(index, anchor: scrollAnchor)
                             }
                         }
@@ -549,7 +557,7 @@ struct LyricsPane: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.white.opacity(0.10), in: Capsule())
+        .artworkGlass(in: Capsule())
         .task(id: shareCardKey) { renderShareCard() }
         .sheet(isPresented: $showVideoExport) {
             if let videoExportLines {
