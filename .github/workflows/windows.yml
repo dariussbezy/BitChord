@@ -48,6 +48,32 @@ jobs:
           Copy-Item ../target/release/BitChord.exe ../out/
           Copy-Item ../LICENSE ../out/LICENSE.txt
           Copy-Item NOTICES.md ../out/
+      # A program that builds can still fail to open.
+      - name: Start it
+        shell: pwsh
+        run: |
+          $env:BITCHORD_HOME = "$env:RUNNER_TEMP\bitchord"
+          $env:RUST_BACKTRACE = '1'
+          $app = Start-Process ../out/BitChord.exe -PassThru -RedirectStandardError ../err.txt -RedirectStandardOutput ../log.txt
+          Start-Sleep 20
+          $app.Refresh()
+          Get-Content ../err.txt, ../log.txt | Select-Object -First 60
+          if ($app.HasExited) { throw "BitChord closed by itself: $($app.ExitCode)" }
+          $before = $app.TotalProcessorTime.TotalSeconds
+          Start-Sleep 10
+          $app.Refresh()
+          $used = ($app.TotalProcessorTime.TotalSeconds - $before) * 10
+          "window: '$($app.MainWindowTitle)'  processor: $([math]::Round($used, 1))% of one core  memory: $([math]::Round($app.PrivateMemorySize64 / 1MB)) MB"
+          if (-not $app.MainWindowTitle) { throw 'BitChord has no window' }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
+          $shot.Save("$PWD\..\screen.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          Stop-Process -Id $app.Id
+          '::group::Screen'
+          [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\..\screen.jpg"), 'InsertLineBreaks')
+          '::endgroup::'
       - uses: actions/upload-artifact@v4
         with:
           name: BitChord-Windows
