@@ -59,6 +59,7 @@ struct BitChordApp: App {
         // task whose handler was registered in time.
         DownloadSync.registerBackgroundTask()
         AppRenewal.register()
+        LyricProgressTask.register()
         #endif
     }
 

@@ -582,6 +582,26 @@ struct NowPlayingMoreMenuContent: View {
     var onShareLyrics: (() -> Void)?
     #if os(iOS)
     @AppStorage("lyrics_live_activity") private var islandLyrics = false
+    @AppStorage("lyrics_island_progress") private var islandProgress = false
+
+    private enum IslandLyrics { case off, animated, progress }
+
+    private var islandStyle: Binding<IslandLyrics> {
+        Binding(
+            get: { islandLyrics ? .animated : islandProgress ? .progress : .off },
+            set: { style in
+                LyricActivityController.shared.set(style == .animated)
+                LyricProgressTask.shared.set(style == .progress)
+                guard style != .off else { return }
+                toast.show(String(localized: "The lyrics show in the Dynamic Island and on the Lock Screen when you leave BitChord"))
+                guard style == .progress else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(4))
+                    if let problem = LyricProgressTask.shared.problem { toast.show(problem, kind: .failure) }
+                }
+            }
+        )
+    }
     #endif
 
     @Environment(PlaybackController.self) private var controller
@@ -724,16 +744,17 @@ struct NowPlayingMoreMenuContent: View {
                 }
             }
         }
-        if islandLyrics || !controller.lyrics.isEmpty {
-            Button(
-                islandLyrics ? "Turn Off Dynamic Island Lyrics" : "Dynamic Island Lyrics",
-                systemImage: islandLyrics ? "iphone.slash" : "platter.filled.top.iphone"
-            ) {
-                LyricActivityController.shared.toggle()
-                if LyricActivityController.shared.on {
-                    toast.show(String(localized: "The lyrics show in the Dynamic Island and on the Lock Screen when you leave BitChord"))
+        if islandLyrics || islandProgress || !controller.lyrics.isEmpty {
+            Picker(selection: islandStyle) {
+                Text("Off").tag(IslandLyrics.off)
+                Text("Animated").tag(IslandLyrics.animated)
+                if LyricProgressTask.supported {
+                    Text("Like a Download (Trial)").tag(IslandLyrics.progress)
                 }
+            } label: {
+                Label("Dynamic Island Lyrics", systemImage: "platter.filled.top.iphone")
             }
+            .pickerStyle(.menu)
         }
         #endif
         if let onShareLyrics {

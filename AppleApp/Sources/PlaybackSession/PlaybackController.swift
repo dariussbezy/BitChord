@@ -953,6 +953,7 @@ final class PlaybackController {
                 for event in drainTechnicalEvents() { self.debugLog.record(event) }
                 #if os(iOS)
                 LyricActivityController.shared.tick(self)
+                LyricProgressTask.shared.tick(self)
                 LyricsWindow.shared.tick(self)
                 #endif
                 #if os(macOS)

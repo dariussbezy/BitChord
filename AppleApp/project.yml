@@ -153,6 +153,9 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - app.bitchord.download-sync
           - app.bitchord.renewal
+          # The lyrics as a task iOS shows the progress of (LyricProgressTask).
+          # iOS wants the app's own name in front of it.
+          - $(PRODUCT_BUNDLE_IDENTIFIER).lyrics
         # So a sideloaded copy can tell which signing app is on the device.
         LSApplicationQueriesSchemes: [esignreborn, esign, altstore, sidestore, feather]
         UISupportedInterfaceOrientations:

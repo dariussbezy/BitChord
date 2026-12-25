@@ -74,8 +74,8 @@ final class LyricActivityController {
     var on: Bool { PlatformSettings.shared.getBoolean(key: Self.settingKey, default: false) }
 
     /// From the player's menu. It shows with the next tick.
-    func toggle() {
-        PlatformSettings.shared.putBoolean(key: Self.settingKey, value: !on)
+    func set(_ on: Bool) {
+        PlatformSettings.shared.putBoolean(key: Self.settingKey, value: on)
         dismissed = false
         retryAfter = .distantPast
     }
