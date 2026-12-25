@@ -1,0 +1,11 @@
+export component App inherits Window {
+    preferred-width: 1280px; preferred-height: 800px; background: #101014;
+    in property <float> sung: 0.45;
+    VerticalLayout { alignment: center; padding: 60px;
+        Rectangle { height: 60px;
+            dim := Text { x: 0; text: "Every word lights up"; font-size: 44px; font-weight: 800; color: #ffffff50; }
+            Rectangle { x: 0; width: dim.width * root.sung; height: parent.height; clip: true;
+                Text { x: 0; text: dim.text; font-size: 44px; font-weight: 800; color: white; } }
+        }
+    }
+}
