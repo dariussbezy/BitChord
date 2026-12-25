@@ -80,3 +80,15 @@ fn album_artist_playlist_radio() {
     radio.iter().take(4).for_each(|s| println!("  {} - {} {}s", s.title, s.artist, s.seconds));
     assert!(radio.len() > 10);
 }
+
+#[test]
+#[ignore]
+fn lyrics_for_a_known_song() {
+    std::env::set_var("BITCHORD_HOME", std::env::temp_dir().join("bitchord-live"));
+    let songs = parser::search(&innertube::search_typing("adele hello", Filter::Songs.params()).unwrap()).1;
+    let song = songs[0].song.clone().unwrap();
+    let found = bitchord::lyrics::find(&song).unwrap();
+    println!("{} · {} lines, synced {}, words {}", found.source, found.lines.len(), bitchord::lyrics::is_synced(&found.lines), bitchord::lyrics::has_words(&found.lines));
+    found.lines.iter().take(6).for_each(|l| println!("  {:>6} {:?} {}", l.start, l.until, l.text));
+    assert!(found.lines.len() > 20);
+}
