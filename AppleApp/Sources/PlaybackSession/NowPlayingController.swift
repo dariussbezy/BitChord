@@ -46,9 +46,19 @@ enum NowPlayingCanvasPolicy {
 }
 
 /// Lock-screen / media-key / Bluetooth controls (spec §3.2 NowPlayingController).
-/// iOS 27 uses NowPlaying; older iOS and macOS use MediaPlayer.
+/// MediaPlayer on every system; see `usesMediaSession`.
 @MainActor
 final class NowPlayingController {
+#if os(iOS)
+    /// Whether iOS 27 is told through its NowPlaying framework instead.
+    ///
+    /// Off: with a `MediaSession`, a tap on the cover or the title in the
+    /// Dynamic Island, on the Lock Screen and in Control Center did nothing,
+    /// where it opens every other player. Apps that publish through MediaPlayer
+    /// are opened by it, and since iOS 26 that path carries the moving cover
+    /// too. One or the other: Apple says not to use both for the same playback.
+    private static let usesMediaSession = false
+#endif
     private var metadataKey: String?
     private var artwork: MPMediaItemArtwork?
     /// The picture bytes `artwork` was made from, when the track carries its own.
@@ -66,7 +76,7 @@ final class NowPlayingController {
     private var handlers: [Any] = []
     /// Explicit-content flag from the catalogue, published to system surfaces.
     private var isExplicit: Bool?
-    /// Canvas URLs for animated lock-screen artwork on iOS 27+.
+    /// Canvas URLs for animated lock-screen artwork on iOS 26+.
     private var canvasURL: URL?
     private var canvasFallbackURL: URL?
     private var canvasSquareURL: URL?
@@ -88,14 +98,17 @@ final class NowPlayingController {
     private var hasPublishedMetadata = false
 #if os(iOS)
     private var modern: AnyObject?
+    /// The moving covers last made, by the key they are published under, and
+    /// what they were made from.
+    private var movingCovers: (id: String, items: [String: Any])?
 #endif
 
     init() {
 #if os(iOS)
         NowPlayingActivityController.endLegacyActivities()
-        if #available(iOS 27, *) {
+        if #available(iOS 27, *), Self.usesMediaSession {
             resetModernModel()
-            // iOS 27+: metadata and commands live EXCLUSIVELY on the
+            // Metadata and commands live EXCLUSIVELY on the
             // MediaSession. Publishing this playback through
             // MPNowPlayingInfoCenter / MPRemoteCommandCenter alongside it is
             // undefined behavior per Apple ("Don't mix the Now Playing
@@ -107,7 +120,7 @@ final class NowPlayingController {
             UIApplication.shared.beginReceivingRemoteControlEvents()
         }
 #endif
-        // MP path: macOS, and iOS versions without the NowPlaying framework.
+        // MP path.
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.isEnabled = true
         handlers.append(center.playCommand.addTarget { [weak self] _ in
@@ -199,14 +212,17 @@ final class NowPlayingController {
         // artwork or canvas — nil clears on track change. Same-track updates
         // that omit the flag keep the stored value.
         let trackChanged = metadataKey != id
+        // Left out, it is where the song has got to, not where it was when the
+        // system was last told.
+        let position = position ?? (trackChanged ? 0 : heardPosition)
+        let speed = Double(PlatformSettings.shared.getFloat(key: "playback_speed", default: 1))
+        told = position.map { (position: $0, at: Date(), rate: isPlaying ? speed : 0) }
         self.isExplicit = NowPlayingExplicitPolicy.resolved(
             stored: self.isExplicit, incoming: isExplicit, trackChanged: trackChanged
         )
         rememberMetadata(id: id, title: title, artist: artist, duration: duration,
                          artworkData: artworkData, thumbnailUrl: thumbnailUrl,
                          isPlaying: isPlaying, position: position)
-        // iOS 27 publishes exclusively through the MediaSession (see init:
-        // mixing in MPNowPlayingInfoCenter yields undefined behavior).
 #if os(iOS)
         if #available(iOS 27, *), let model = modern as? ModernNowPlaying {
             model.update(id: id, title: title, artist: artist, duration: duration,
@@ -221,7 +237,7 @@ final class NowPlayingController {
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: artist,
             MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(PlatformSettings.shared.getFloat(key: "playback_speed", default: 1)) : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? speed : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if let explicit = self.isExplicit { info[MPMediaItemPropertyIsExplicit] = NSNumber(value: explicit) }
@@ -238,6 +254,9 @@ final class NowPlayingController {
         } else if let artwork, artworkURL == thumbnailUrl {
             info[MPMediaItemPropertyArtwork] = artwork
         }
+#if os(iOS)
+        if #available(iOS 26, *) { info.merge(movingCover(of: id)) { $1 } }
+#endif
         publish(info)
         if let thumbnailUrl, !thumbnailUrl.isEmpty, artworkData == nil,
            artworkURL != thumbnailUrl, lastRequestedURL != thumbnailUrl {
@@ -271,21 +290,25 @@ final class NowPlayingController {
         // iOS 27 surfaces see a single consistent snapshot.
         update(id: key, title: lastTitle, artist: lastArtist, duration: lastDuration,
                artworkData: lastArtworkData, thumbnailUrl: lastThumbnailUrl,
-               isPlaying: lastIsPlaying, position: lastPosition)
+               isPlaying: lastIsPlaying, position: heardPosition ?? lastPosition)
+    }
+
+    /// Where the song is by now, going by what the system was last told.
+    private var heardPosition: Double? {
+        told.map { $0.position + Date().timeIntervalSince($0.at) * $0.rate }
     }
 
     private func prewarmLockScreenCanvas() {
         canvasPrewarmTask?.cancel()
         canvasPrewarmTask = nil
 #if os(iOS)
-        guard #available(iOS 27, *) else { return }
+        guard #available(iOS 26, *) else { return }
         // Speculative downloads/transcodes are the first work to shed when
         // the device is already hot; on-demand Lock Screen video requests
         // still resolve normally through the same cache.
         let thermalState = ProcessInfo.processInfo.thermalState
         guard thermalState != .serious, thermalState != .critical else { return }
-        let compatible = AnimatedArtwork.compatibleAspectRatios
-        let preferTall = compatible.isEmpty || compatible.contains(.tall)
+        let preferTall = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork)
         let targetRatio: CGFloat = preferTall ? 3.0 / 4.0 : 1.0
         guard let selected = NowPlayingCanvasPolicy.videoURL(
             primary: canvasURL, square: canvasSquareURL, backdrop: canvasBackdropURL, tall: preferTall
@@ -378,7 +401,8 @@ final class NowPlayingController {
     }
 
     func updateRate(_ rate: Double, position: Double? = nil) {
-        told = nil
+        let position = position ?? heardPosition
+        told = position.map { (position: $0, at: Date(), rate: rate) }
 #if os(iOS)
         if #available(iOS 27, *), let model = modern as? ModernNowPlaying {
             model.updateRate(rate, position: position)
@@ -403,7 +427,9 @@ final class NowPlayingController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self else { return }
             self.publishWaiting = false
-            guard let info = self.info else { return }
+            guard var info = self.info else { return }
+            // The system counts on from the moment it is handed this.
+            if let position = self.heardPosition { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position }
             let center = MPNowPlayingInfoCenter.default()
             center.nowPlayingInfo = info
 #if os(macOS)
@@ -507,6 +533,77 @@ final class NowPlayingController {
 #endif
         }
     }
+
+#if os(iOS)
+    /// The song's moving cover, in the shapes this system shows. The same
+    /// pictures are handed over again until the song or its clips change.
+    @available(iOS 26, *)
+    private func movingCover(of song: String) -> [String: Any] {
+        let clips = [canvasURL, canvasSquareURL, canvasBackdropURL, canvasFallbackURL]
+        guard clips.contains(where: { $0 != nil }) else { return [:] }
+        let id = ([song] + clips.map { $0?.absoluteString ?? "" }).joined(separator: "|")
+        if let movingCovers, movingCovers.id == id { return movingCovers.items }
+        let supported = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys
+        var items: [String: Any] = [:]
+        for (key, tall) in [(MPNowPlayingInfoProperty1x1AnimatedArtwork, false), (MPNowPlayingInfoProperty3x4AnimatedArtwork, true)]
+        where supported.contains(key) {
+            guard let clip = NowPlayingCanvasPolicy.videoURL(
+                primary: canvasURL, square: canvasSquareURL, backdrop: canvasBackdropURL, tall: tall
+            ) ?? canvasFallbackURL else { continue }
+            items[key] = Self.movingItem(
+                id: "\(id)|\(tall ? "tall" : "square")", clip: clip, fallback: canvasFallbackURL,
+                ratio: tall ? 3.0 / 4.0 : 1, cover: lastArtworkData, coverURL: lastThumbnailUrl
+            )
+        }
+        movingCovers = (id, items)
+        return items
+    }
+
+    /// Asked for its picture and its clip on a queue of the system's own.
+    @available(iOS 26, *)
+    nonisolated private static func movingItem(
+        id: String, clip: URL, fallback: URL?, ratio: CGFloat, cover: Data?, coverURL: String?
+    ) -> MPMediaItemAnimatedArtwork {
+        MPMediaItemAnimatedArtwork(
+            artworkID: id,
+            previewImageRequestHandler: { _ in
+                await Self.still(clip: clip, ratio: ratio, cover: cover, coverURL: coverURL).map { UIImage(cgImage: $0) }
+            },
+            videoAssetFileURLRequestHandler: { size in
+                await Self.video(clip: clip, fallback: fallback, ratio: ratio, size: size)
+            }
+        )
+    }
+
+    /// What stands in for the clip until it plays: its first frame when the clip
+    /// is here, or else the cover, both in the clip's shape.
+    nonisolated private static func still(clip: URL, ratio: CGFloat, cover: Data?, coverURL: String?) async -> CGImage? {
+        if let video = await CanvasFileCache.shared.cachedLockScreenVideoIfPresent(for: clip, aspectRatio: ratio),
+           let frame = await CanvasPreviewImage.firstFrame(of: video, aspectRatio: ratio) { return frame }
+        var data = cover
+        if data == nil, let coverURL, !coverURL.isEmpty {
+            let sized = SharedArtwork.sized(coverURL, 1080) ?? coverURL
+            let headers = LocalArtwork.isReference(sized) ? [:] : WebDavBridge.shared.playbackHeaders(fileUrl: sized)
+            data = await ArtworkRequests.shared.data(url: sized, headers: headers)
+        }
+        return data.flatMap { CanvasPreviewImage.centerCropped(from: $0, aspectRatio: ratio) }
+    }
+
+    nonisolated private static func video(clip: URL, fallback: URL?, ratio: CGFloat, size: CGSize) async -> URL? {
+        let cache = CanvasFileCache.shared
+        for source in [clip, fallback].compactMap({ $0 }) {
+            // A hot phone shows a clip it has, and does not make one.
+            if ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+                if let made = await cache.cachedLockScreenVideoIfPresent(for: source, aspectRatio: ratio) { return made }
+            } else if let made = await cache.cachedLockScreenVideo(for: source, aspectRatio: ratio, requestedSize: size),
+                      made.isFileURL {
+                return made
+            }
+        }
+        PlaybackDebugLog.shared.record("animated artwork video unavailable ratio=\(ratio) host=\(clip.host ?? "unknown")")
+        return nil
+    }
+#endif
 
     /// Fetch the thumbnail off-main, then publish it. `lastRequestedURL` is
     /// the in-flight cache key so a later track cannot land artwork on this one.

@@ -193,12 +193,15 @@ struct LyricRow: Identifiable {
     let secondVoice: Bool
     let rightToLeft: Bool
     /// What the row says, and shows when it has no words of its own to light.
-    let leadText: String
-    let backingText: String?
+    var leadText: String
+    var backingText: String?
     /// The same words with their timings attached. The row is drawn from these
     /// sung or not, so nothing about its layout changes as it starts.
-    let leadSwept: Text?
-    let backingSwept: Text?
+    var leadSwept: Text?
+    var backingSwept: Text?
+    /// What those were made from, for making them again with their rows apart.
+    let leadWords: [LyricWord]
+    let backingWords: [LyricWord]
     let timeMs: Int64
     /// Where the break that this row stands for ends, for its dots.
     let untilMs: Int64
@@ -269,6 +272,8 @@ final class PreparedLyrics {
             backingText: backingShown.flatMap { $0.isEmpty ? nil : $0 },
             leadSwept: swept(leadWords),
             backingSwept: swept(backingWords),
+            leadWords: leadWords,
+            backingWords: backingWords,
             timeMs: line.timeMs,
             untilMs: until
         )
@@ -282,16 +287,21 @@ final class PreparedLyrics {
         )
     }
 
-    /// The words as one `Text`, each carrying its timing for the renderer.
-    private static func swept(_ words: [LyricWord]) -> Text? {
+    /// The words as one `Text`, each carrying its timing for the renderer, with
+    /// a new row at each of `places` (see ``LyricBreaks``).
+    static func swept(_ words: [LyricWord], at places: [Int] = []) -> Text? {
         guard !words.isEmpty else { return nil }
         // In one go: every row is drawn from this, and words put together two
         // at a time are taken apart again as many levels deep.
         var line = LocalizedStringKey.StringInterpolation(literalCapacity: words.count, interpolationCount: words.count)
-        for (index, word) in words.enumerated() {
-            if index > 0, !LyricLetters.joined(words[index - 1].text, word.text) { line.appendLiteral(" ") }
-            line.appendInterpolation(Text(verbatim: word.text)
-                .customAttribute(LyricWordTiming(startMs: word.startMs, endMs: word.endMs)))
+        for piece in LyricBreaks.pieces(words.map(\.text), at: places) {
+            switch piece {
+            case .between(let gap):
+                line.appendLiteral(gap)
+            case .word(let text, let index):
+                line.appendInterpolation(Text(verbatim: text)
+                    .customAttribute(LyricWordTiming(startMs: words[index].startMs, endMs: words[index].endMs)))
+            }
         }
         return Text(LocalizedStringKey(stringInterpolation: line))
     }
@@ -355,6 +365,19 @@ final class LyricsDocumentCache {
         current = prepared
         return prepared
     }
+
+    private var broken: (document: ObjectIdentifier, setting: LyricSetting, rows: [LyricRow])?
+
+    /// The document's rows with their lines broken for the page, made once for
+    /// each lyric and width. As they came while the page has no width yet.
+    func rows(of document: PreparedLyrics, for setting: LyricSetting?) -> [LyricRow] {
+        guard let setting else { return document.rows }
+        let id = ObjectIdentifier(document)
+        if let broken, broken.document == id, broken.setting == setting { return broken.rows }
+        let rows = document.rows.map { $0.set(for: setting) }
+        broken = (id, setting, rows)
+        return rows
+    }
 }
 
 // MARK: - Look
@@ -365,6 +388,9 @@ final class LyricsDocumentCache {
 enum LyricStyle {
     /// One spring for the dim, the blur, the scale and the scroll.
     static let settle = Animation.spring(response: 0.68, dampingFraction: 0.84)
+    /// A break opening among the lines: all ease, no bounce, so the lines under
+    /// it slide rather than jump.
+    static let gap = Animation.smooth(duration: 0.8)
     /// The same change without the travel, for Reduce Motion.
     static let settleStill = Animation.easeInOut(duration: 0.25)
     /// How much later each line below the sung one sets off, and how far it
@@ -383,8 +409,6 @@ enum LyricStyle {
     static let unsungAlpha = 0.45
     static let backingAlpha = 0.72
     static let backingScale: CGFloat = 23.0 / 34.0
-    static let subScale: CGFloat = 0.55
-    static let subAlpha = 0.72
     static let wipeFeather: CGFloat = 30
     static let wordRise: CGFloat = 3
     /// How much a held note grows for each second it is held, and at most.
@@ -473,8 +497,8 @@ enum LyricTapMode: Equatable {
 struct LyricRowView: View, Equatable {
     let row: LyricRow
     let document: ObjectIdentifier
-    /// The translation or romanization, small under the words it stands for.
-    let sub: String?
+    /// What the row's lines were broken for. Nil while they break by themselves.
+    let setting: LyricSetting?
     let active: Bool
     let look: LyricRowLook
     let fontSize: CGFloat
@@ -491,7 +515,7 @@ struct LyricRowView: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: LyricRowView, rhs: LyricRowView) -> Bool {
-        lhs.row.id == rhs.row.id && lhs.document == rhs.document && lhs.sub == rhs.sub && lhs.active == rhs.active &&
+        lhs.row.id == rhs.row.id && lhs.document == rhs.document && lhs.setting == rhs.setting && lhs.active == rhs.active &&
             lhs.look == rhs.look && lhs.fontSize == rhs.fontSize && lhs.duet == rhs.duet &&
             lhs.picked == rhs.picked && lhs.picking == rhs.picking && lhs.looped == rhs.looped && lhs.tapMode == rhs.tapMode &&
             lhs.offsetMs == rhs.offsetMs && (!lhs.active || (lhs.clock.playing == rhs.clock.playing && lhs.clock.rate == rhs.clock.rate))
@@ -507,18 +531,6 @@ struct LyricRowView: View, Equatable {
                      // As bright as the lead while it waits, under its own dimming.
                      unsung: LyricStyle.unsungAlpha / LyricStyle.backingAlpha, glow: false)
                     .opacity(LyricStyle.backingAlpha)
-            }
-            if let sub {
-                let rightToLeft = lyricTextIsRightToLeft(sub)
-                Text(verbatim: sub)
-                    .scaledFont(size: fontSize * LyricStyle.subScale, weight: .semibold, design: .default)
-                    .foregroundStyle(.white.opacity(LyricStyle.subAlpha))
-                    .multilineTextAlignment(row.secondVoice ? .trailing : .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-                    .padding(.top, 2)
-                    .opacity(look.alpha)
-                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: row.secondVoice ? .trailing : .leading)
@@ -553,9 +565,10 @@ struct LyricRowView: View, Equatable {
                     glowAlpha: glow && !reduceMotion ? LyricStyle.glowAlpha : 0, glowRadius: LyricStyle.glowRadius,
                     feather: LyricStyle.wipeFeather, heldNoteMs: LyricStyle.heldNoteMs,
                     swells: glow && !reduceMotion
-                ), lit: active, fills: !row.secondVoice && !row.rightToLeft)
+                ), lit: active, broken: setting != nil)
             } else {
                 Text(verbatim: plain)
+                    .fixedSize(horizontal: setting != nil, vertical: true)
             }
         }
         .scaledFont(size: size, weight: .heavy, design: .default)
@@ -588,7 +601,8 @@ struct LyricGapRow: View {
         ZStack(alignment: row.secondVoice ? .trailing : .leading) {
             if open {
                 SweptDots(fromMs: row.timeMs, untilMs: row.untilMs, size: dot, spacing: spacing, breathes: !reduceMotion, clock: clock, offsetMs: offsetMs)
-                .transition(.opacity.combined(with: .scale(scale: 0.76, anchor: .leading)))
+                // The dots bring themselves in; a break joined half way fades up.
+                .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.76, anchor: .leading))))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -601,7 +615,8 @@ struct LyricGapRow: View {
         .blur(radius: look.blur)
         .offset(y: look.drop)
         .animation(look.settle(reduceMotion: reduceMotion), value: look)
-        .animation(reduceMotion ? LyricStyle.settleStill : LyricStyle.settle, value: open)
+        // It closes on the page's own spring: the page is scrolling by then.
+        .animation(reduceMotion ? LyricStyle.settleStill : open ? LyricStyle.gap : LyricStyle.settle, value: open)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Instrumental break")
         .accessibilityHint("Double-tap to seek to this break")

@@ -106,7 +106,7 @@ extension NowPlayingView {
     /// Opens the lyrics with their lines ready to be picked for a share card;
     /// nil when there are none.
     private var startLyricsShare: (() -> Void)? {
-        guard !controller.displayedLyrics.isEmpty else { return nil }
+        guard !controller.lyrics.isEmpty else { return nil }
         return {
             pane = .lyrics
             sharePicking = true

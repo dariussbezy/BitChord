@@ -62,7 +62,8 @@ actor LyricListener {
         guard load() != nil else { return }
         scheduleRelease()
         let seconds = Int(durationSeconds.rounded(.up))
-        guard seconds > 0 else { return }
+        // A hot phone hears it a little later, and gently.
+        guard seconds > 0, !Self.hot else { return }
         let window = Self.window(at: start, of: seconds)
         if let opening, opening.song == song, opening.window == window { return }
         opening?.heard.cancel()
@@ -138,6 +139,13 @@ actor LyricListener {
                 first = here
                 given = 0
             }
+            // A warm phone stays one window ahead of the song and no more: the
+            // work is spread over the time it plays, and what is skipped is
+            // never heard at all.
+            if playhead != nil, Self.warm, queue[0] > here + 1 {
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
             let window = queue.removeFirst()
             var current: Task<[Float]?, Never>?
             if let reading, reading.window == window { current = reading.task } else { reading?.task.cancel() }
@@ -153,7 +161,7 @@ actor LyricListener {
             }
             guard let part = await part(
                 window, columns: columns, song: song, durationSeconds: durationSeconds, soon: soon,
-                gently: playhead == nil || window < here || window > here + 1, decode: decode, reading: current
+                gently: Self.hot || playhead == nil || window < here || window > here + 1, decode: decode, reading: current
             ) else { return nil }
             parts[window] = part
             guard window >= first, !queue.isEmpty, parts[first...window].allSatisfy({ $0 != nil }) else { continue }
@@ -171,12 +179,31 @@ actor LyricListener {
     }
 
     /// Waits while iOS has the app in the background, where the song is not
-    /// listened to. False when the work was given up meanwhile.
+    /// listened to, and on a warm phone while no lyric is on screen: lit words
+    /// are for whoever is looking. False when the work was given up meanwhile.
     private static func inFront() async -> Bool {
-        while MusicUnderstandingAnalyzer.isBackgrounded, !Task.isCancelled {
+        while !Task.isCancelled {
+            if !MusicUnderstandingAnalyzer.isBackgrounded {
+                guard warm else { break }
+                if await playerShown() { break }
+            }
             try? await Task.sleep(for: .seconds(1))
         }
         return !Task.isCancelled
+    }
+
+    @MainActor
+    private static func playerShown() -> Bool {
+        #if os(iOS)
+        AppServices.shared.appModel.nowPlayingPresented
+        #else
+        true
+        #endif
+    }
+
+    private static var warm: Bool { ProcessInfo.processInfo.thermalState != .nominal }
+    private static var hot: Bool {
+        ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
     }
 
     /// Hears one window and nothing else.

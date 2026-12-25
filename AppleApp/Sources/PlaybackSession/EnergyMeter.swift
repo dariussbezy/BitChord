@@ -77,6 +77,12 @@ final class EnergyMeter {
         /// Songs were being analyzed, or a lyric's words timed by ear.
         var analyzing: Bool
         var heat: ProcessInfo.ThermalState
+        /// What the whole phone sent and received, in megabytes.
+        var wifi: Double
+        var cellular: Double
+        /// From 0 to 1; nil where there is no screen to ask.
+        var brightness: Double?
+        var charging: Bool
     }
 
     private(set) var samples: [Sample] = []
@@ -125,7 +131,10 @@ final class EnergyMeter {
             date: Date(), seconds: seconds, cpu: cpu, workers: workers,
             gpu: max(0, reading.gpu - last.gpu), joules: max(0, reading.joules - last.joules),
             place: place, analyzing: songs > 0 || AppServices.shared.controller.lyricsAligning,
-            heat: ProcessInfo.processInfo.thermalState
+            heat: ProcessInfo.processInfo.thermalState,
+            wifi: Double(reading.wifi &- last.wifi) / 1_000_000,
+            cellular: Double(reading.cellular &- last.cellular) / 1_000_000,
+            brightness: brightness, charging: charging
         ))
         if samples.count > Self.kept { samples.removeFirst(samples.count - Self.kept) }
     }
@@ -140,6 +149,23 @@ final class EnergyMeter {
         case .lyrics: return .lyrics
         case .queue: return .queue
         }
+    }
+
+    private var brightness: Double? {
+        #if os(iOS)
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.screen.brightness }.first.map { Double($0) }
+        #else
+        nil
+        #endif
+    }
+
+    private var charging: Bool {
+        #if os(iOS)
+        UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+        #else
+        false
+        #endif
     }
 
     private func noteBattery() {
@@ -225,7 +251,7 @@ final class EnergyMeter {
         out.append("while analyzing songs: \(percent(load { $0.analyzing }))")
         out.append("not analyzing: \(percent(load { !$0.analyzing }))")
         out.append("")
-        out.append("time,seconds,cpu%,gpu%,place,analyzing,heat")
+        out.append("time,seconds,cpu%,gpu%,place,analyzing,heat,wifi MB,cellular MB,brightness%,charging")
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss"
         for sample in samples {
@@ -233,6 +259,8 @@ final class EnergyMeter {
                 clock.string(from: sample.date), String(format: "%.0f", sample.seconds),
                 percent(sample.cpu / sample.seconds), percent(sample.gpu / sample.seconds),
                 "\(sample.place)", "\(sample.analyzing)", "\(sample.heat.rawValue)",
+                String(format: "%.1f", sample.wifi), String(format: "%.1f", sample.cellular),
+                percent(sample.brightness), "\(sample.charging)",
             ].joined(separator: ","))
         }
         return out.joined(separator: "\n")
@@ -250,6 +278,10 @@ private struct Reading: Sendable {
     var cpu: Double
     var gpu = 0.0
     var joules = 0.0
+    /// Bytes in and out since the phone started, by the system's own counters,
+    /// which go round at four gigabytes.
+    var wifi: UInt32 = 0
+    var cellular: UInt32 = 0
     var threads: [UInt64: Thread] = [:]
 
     static func take() -> Reading {
@@ -259,6 +291,7 @@ private struct Reading: Sendable {
         )
         reading.readPower()
         reading.readThreads()
+        reading.readNetwork()
         return reading
     }
 
@@ -275,6 +308,22 @@ private struct Reading: Sendable {
         #if arch(arm64)
         joules = Double(info.task_energy) / 1e9
         #endif
+    }
+
+    private mutating func readNetwork() {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return }
+        defer { freeifaddrs(list) }
+        var next = list
+        while let item = next {
+            next = item.pointee.ifa_next
+            guard let address = item.pointee.ifa_addr, Int32(address.pointee.sa_family) == AF_LINK,
+                  let data = item.pointee.ifa_data else { continue }
+            let name = String(cString: item.pointee.ifa_name)
+            let counts = data.assumingMemoryBound(to: if_data.self).pointee
+            let bytes = counts.ifi_ibytes &+ counts.ifi_obytes
+            if name.hasPrefix("pdp_ip") { cellular = cellular &+ bytes } else if name == "en0" { wifi = bytes }
+        }
     }
 
     private mutating func readThreads() {

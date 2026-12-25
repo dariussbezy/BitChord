@@ -45,6 +45,19 @@ struct LyricStripView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cache = LyricsDocumentCache()
     @State private var focus = LyricFocusState()
+    @State private var width: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 100
+    @Environment(\.legibilityWeight) private var legibilityWeight
+
+    /// What a line has to fit in, so that it breaks in the same places before
+    /// it is sung and while it is.
+    private var setting: LyricSetting? {
+        guard width > 0 else { return nil }
+        return LyricSetting(
+            width: width - 1, size: LyricStripStyle.fontSize * textScale / 100,
+            bolder: legibilityWeight == .bold, strip: true
+        )
+    }
 
     private var document: PreparedLyrics {
         cache.document(for: lines)
@@ -93,6 +106,7 @@ struct LyricStripView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : LyricStripStyle.settle, value: focus)
     }
 
@@ -149,7 +163,8 @@ struct LyricStripView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                words(row.leadText, swept: sweeps ? row.leadSwept : nil, alpha: alpha)
+                let laid = setting.map { row.set(for: $0) } ?? row
+                words(laid.leadText, swept: sweeps ? laid.leadSwept : nil, alpha: alpha, broken: setting != nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -170,7 +185,7 @@ struct LyricStripView: View {
     }
 
     @ViewBuilder
-    private func words(_ plain: String, swept: Text?, alpha: Double, unsung: Double = LyricStripStyle.unsungAlpha) -> some View {
+    private func words(_ plain: String, swept: Text?, alpha: Double, unsung: Double = LyricStripStyle.unsungAlpha, broken: Bool = false) -> some View {
         if let swept {
             // Under Reduce Motion the rise and the bloom are gone; the sweep stays,
             // for it is what says which word is being sung.
@@ -178,10 +193,11 @@ struct LyricStripView: View {
                 unsungAlpha: unsung, rise: reduceMotion ? 0 : LyricStripStyle.wordRise,
                 glowAlpha: reduceMotion ? 0 : LyricStripStyle.glowAlpha, glowRadius: LyricStripStyle.glowRadius,
                 feather: LyricStripStyle.wipeFeather, heldNoteMs: LyricStripStyle.heldNoteMs, shadow: 0.45
-            ))
+            ), broken: broken)
             .foregroundStyle(.white)
         } else {
             Text(verbatim: plain)
+                .fixedSize(horizontal: broken, vertical: broken)
                 .foregroundStyle(.white.opacity(alpha))
                 .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
         }

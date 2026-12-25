@@ -13,7 +13,7 @@ import AppKit
 #endif
 
 struct LyricsPane: View {
-    /// The words as sung. A romanization is drawn under them, never instead.
+    /// The words as sung.
     var lines: [LyricLineDto]
     var loading: Bool
     /// The transport clock. Only the ticker and the line being sung read it,
@@ -23,10 +23,6 @@ struct LyricsPane: View {
     var fontSize: CGFloat = 34
     var hasTrack: Bool
     var sourceLabel: String? = nil
-    var alignmentInProgress: Bool = false
-    /// The word timings were added by this app's on-device alignment, not
-    /// supplied by the provider — the attribution says so.
-    var alignedLocally: LyricsAudioAligner.Coverage? = nil
     var alignmentState: LyricsAlignmentState = .idle
     var onRetryAlignment: (() -> Void)? = nil
     /// Opens the per-track provider picker — shown with the no-lyrics state,
@@ -38,8 +34,6 @@ struct LyricsPane: View {
     var loop: LyricLoop? = nil
     var onLoop: ((LyricLoop?) -> Void)? = nil
     var duration: Double = 0
-    /// Absent where the caller has no track to romanize.
-    var translator: LyricsTranslator?
     var trackId: String = ""
     /// The listener's timing correction, in milliseconds. See [LyricsOffsetBridge].
     var offsetMs: Int32 = 0
@@ -49,7 +43,6 @@ struct LyricsPane: View {
     /// reports back so the header can stop being the way out.
     var sharePicking: Bool = false
     var onSharePicking: ((Bool) -> Void)? = nil
-    var onChangeSource: (() -> Void)? = nil
     var onRevealControls: (() -> Void)? = nil
     var onFocusLyrics: (() -> Void)? = nil
     /// Whether lines are being picked for a share card: armed from the header,
@@ -83,6 +76,10 @@ struct LyricsPane: View {
     @State private var revealLine: CGFloat = .infinity
     @State private var focus = LyricFocusState()
     @State private var cache = LyricsDocumentCache()
+    @State private var pageWidth = LyricsPageWidth.last
+    /// How much larger the reader has text set, in hundredths.
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 100
+    @Environment(\.legibilityWeight) private var legibilityWeight
     @AppStorage("lyrics_blur") private var lyricsBlur = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
@@ -150,6 +147,17 @@ struct LyricsPane: View {
         #endif
     }
 
+    /// What a line has to fit in: the page, less what is kept free either side
+    /// of the words. A little is left over, for type the page draws a hair wider
+    /// than it was measured.
+    private func lineSetting(for document: PreparedLyrics) -> LyricSetting? {
+        guard pageWidth > 0 else { return nil }
+        let sides = 2 * (2 + LyricStyle.rowInset) + (document.duet ? LyricStyle.duetLane : 0)
+        return LyricSetting(
+            width: pageWidth - sides - 2, size: fontSize * textScale / 100, bolder: legibilityWeight == .bold
+        )
+    }
+
     private var scrollAnchor: UnitPoint {
         phoneColumn ? UnitPoint(x: 0.5, y: 0.32) : .center
     }
@@ -191,7 +199,7 @@ struct LyricsPane: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: LyricRow, document: PreparedLyrics, focus: LyricFocusState, sub: String?) -> some View {
+    private func rowView(_ row: LyricRow, document: PreparedLyrics, focus: LyricFocusState, setting: LyricSetting?) -> some View {
         if row.isGap && !document.synced {
             Spacer().frame(height: 14)
         } else if row.isGap {
@@ -212,7 +220,7 @@ struct LyricsPane: View {
             LyricRowView(
                 row: row,
                 document: ObjectIdentifier(document),
-                sub: sub,
+                setting: setting,
                 active: active,
                 look: look(for: row, document: document, focus: focus, active: active),
                 fontSize: fontSize,
@@ -251,7 +259,7 @@ struct LyricsPane: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(picking && selection.contains(row.id) ? [.isSelected] : [])
             .accessibilityHint(picking ? "Double-tap to add to the share card" : "")
-            .accessibilityLabel([row.leadText, row.backingText, sub].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel([row.leadText, row.backingText].compactMap(\.self).joined(separator: ", "))
             .accessibilityAction(named: Text("Seek to lyric")) {
                 onSeek?(seekTarget(for: row))
             }
@@ -274,12 +282,8 @@ struct LyricsPane: View {
                     .font(.title3)
                     .foregroundStyle(.white.opacity(0.6))
             } else if loading {
-                VStack(alignment: .leading, spacing: 10) {
-                    LyricsSkeleton(fontSize: fontSize, reachesBottom: !sourceVisible)
-                        .overlay(alignment: .bottom) { versionButtons }
-                    if sourceVisible { statusRow(String(localized: "Looking for lyrics…"), action: nil) }
-                }
-                .transition(.opacity)
+                LyricsSkeleton(fontSize: fontSize, reachesBottom: !sourceVisible)
+                    .transition(.opacity)
             } else if lines.isEmpty {
                 VStack(spacing: 18) {
                     VStack(spacing: 12) {
@@ -328,11 +332,11 @@ struct LyricsPane: View {
                     ScrollViewReader { proxy in
                         let document = cache.document(for: lines)
                         let focus = currentFocus(document)
-                        let subs = subLines
+                        let setting = lineSetting(for: document)
                         ScrollView {
                             VStack(alignment: .leading, spacing: 6) {
-                                ForEach(document.rows) { row in
-                                    rowView(row, document: document, focus: focus, sub: subs?[row.id])
+                                ForEach(cache.rows(of: document, for: setting)) { row in
+                                    rowView(row, document: document, focus: focus, setting: setting)
                                         .id(row.id)
                                 }
                             }
@@ -351,7 +355,6 @@ struct LyricsPane: View {
                             let screen = frame.maxY + page.safeAreaInsets.bottom
                             return frame.height - screen / 8
                         } action: { revealLine = $0 }
-                        .animation(LyricStyle.settle, value: translator?.shown)
                         // The page is wider than the words by a glow's reach: cut
                         // at the words, a held note at the end of a line shone
                         // up to a hard edge.
@@ -411,7 +414,6 @@ struct LyricsPane: View {
                                 }
                         )
                     }
-                    .overlay(alignment: .bottom) { versionButtons }
                     .overlay(alignment: .bottom) {
                         if loopedRow != nil, !picking {
                             LyricLoopPill { onLoop?(nil) }
@@ -423,15 +425,17 @@ struct LyricsPane: View {
                         shareBar
                             .padding(.horizontal, 12)
                     }
-                    if sourceVisible, let status = translator?.status ?? attribution {
-                        statusRow(status, action: onChangeSource)
-                    }
                 }
             }
         }
         // The words come in over the bars that held their place.
         .animation(.smooth(duration: 0.45), value: loading)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            guard width > 0 else { return }
+            pageWidth = width
+            LyricsPageWidth.last = width
+        }
         // The strip beside the home indicator, which the page stops short of.
         .background {
             if !sourceVisible, !picking {
@@ -467,61 +471,6 @@ struct LyricsPane: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(photoSaveMessage)
-        }
-    }
-
-    /// The chosen version, line for line with the lyric on the page. The song
-    /// may have been given its breaks since the version was made: those are not
-    /// words, so the words still pair up.
-    private var versions: [LyricLineDto]? {
-        guard let made = translator?.translatedLines else { return nil }
-        if made.count == lines.count { return made }
-        var words = made.filter { !$0.isGap }[...]
-        guard words.count == lines.filter({ !$0.isGap }).count else { return nil }
-        return lines.map { $0.isGap ? $0 : words.removeFirst() }
-    }
-
-    /// The chosen version's words by line, leaving out lines it did not change.
-    private var subLines: [Int: String]? {
-        guard let versions else { return nil }
-        var out: [Int: String] = [:]
-        for (index, version) in versions.enumerated() {
-            let text = version.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty, text.caseInsensitiveCompare(lines[index].text) != .orderedSame { out[index] = text }
-        }
-        return out
-    }
-
-    /// Where the words came from, or what a romanization is doing. Tapping it
-    /// opens the source picker.
-    private func statusRow(_ text: String, action: (() -> Void)?) -> some View {
-        Button { action?() } label: {
-            Text(text)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.white.opacity(0.72))
-                .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(action != nil)
-        .accessibilityHint(action == nil ? "" : "Opens the lyrics sources")
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-    }
-
-    /// Romanize, over the words so it costs the page no line. It comes and goes
-    /// with the player's controls.
-    @ViewBuilder
-    private var versionButtons: some View {
-        if let translator {
-            let shown = sourceVisible && !picking
-            LyricsVersionButtons(translator: translator, trackId: trackId, lines: loading ? [] : lines)
-                .opacity(shown ? 1 : 0)
-                .allowsHitTesting(shown)
-                .accessibilityHidden(!shown)
-                .animation(.easeOut(duration: 0.2), value: shown)
         }
     }
 
@@ -633,12 +582,10 @@ struct LyricsPane: View {
         }
     }
 
-    /// What makes the card worth re-rendering: the pick, and whether the
-    /// translation it would quote underneath has arrived or changed.
+    /// What makes the card worth re-rendering: the pick, and its shape.
     private var shareCardKey: ShareCardKey {
         ShareCardKey(
             selection: selection,
-            translated: translator?.translatedLines != nil,
             storyFormat: storyCardFormat
         )
     }
@@ -670,8 +617,6 @@ struct LyricsPane: View {
         guard let timedLines = TimedShareLineBuilder.build(
             selectedIndices: sorted,
             lines: lines,
-            originalLines: lines,
-            translatedLines: versions,
             startOffsetSeconds: startOffset
         ) else { return }
 
@@ -683,7 +628,6 @@ struct LyricsPane: View {
 
     private struct ShareCardKey: Equatable {
         var selection: Set<Int>
-        var translated: Bool
         var storyFormat: Bool
     }
 
@@ -702,11 +646,8 @@ struct LyricsPane: View {
     /// The picked lines as the card draws them. A jump over unchosen lines
     /// becomes the omission mark, so the picture says the verse was cut rather
     /// than letting two distant halves read as if they ran on (upstream
-    /// LyricsShare.kt:249). The line quoted is the original and the translation
-    /// travels as its sub-line, the way the pane draws them.
+    /// LyricsShare.kt:249).
     private var pickedCardLines: [LyricShareCard.Line] {
-        let subLines = versions
-        let subbed = subLines?.count == lines.count
         var out: [LyricShareCard.Line] = []
         var previous = -1
         for index in selection.sorted() {
@@ -714,15 +655,7 @@ struct LyricsPane: View {
             if previous >= 0, index > previous + 1 {
                 out.append(LyricShareCard.Line(text: "", isGap: true))
             }
-            let original = shareText(at: index)
-            let sub = subbed ? subLines?[index].text : nil
-            out.append(LyricShareCard.Line(
-                text: original,
-                subText: sub.flatMap {
-                    let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return trimmed.isEmpty || $0 == original ? nil : $0
-                }
-            ))
+            out.append(LyricShareCard.Line(text: shareText(at: index)))
             previous = index
         }
         return out
@@ -797,25 +730,6 @@ struct LyricsPane: View {
         }
     }
     #endif
-
-    private var attribution: String? {
-        guard let sourceLabel, !sourceLabel.isEmpty else { return nil }
-        if alignmentInProgress { return String(localized: "Lyrics by \(sourceLabel) · aligning locally…") }
-        if alignmentState == .complete { return String(localized: "Lyrics by \(sourceLabel) · fully synced locally by BitChord") }
-        if alignmentState == .partial { return String(localized: "Lyrics by \(sourceLabel) · partially synced locally by BitChord") }
-        // Claim only what the audio actually timed. "Synced by BitChord" used
-        // to appear when a single line matched; a part-timed lyric now says
-        // how much, and a pass that matched nothing claims nothing.
-        if let coverage = alignedLocally, coverage.timed > 0 {
-            if coverage.fraction >= 0.8 { return String(localized: "Lyrics by \(sourceLabel) · Synced by BitChord") }
-            return String(localized: "Lyrics by \(sourceLabel) · BitChord synced \(coverage.timed) of \(coverage.total) lines")
-        }
-        let document = cache.document(for: lines)
-        guard document.synced else { return String(localized: "Lyrics by \(sourceLabel) · unsynced") }
-        return document.fullyTimed
-            ? String(localized: "Lyrics by \(sourceLabel)")
-            : String(localized: "Lyrics by \(sourceLabel) · partially synced")
-    }
 }
 
 func lyricTextIsRightToLeft(_ text: String) -> Bool {

@@ -49,8 +49,8 @@ struct SweptLine: View {
     let look: LyricSweepLook
     /// The line is being sung.
     var lit = true
-    /// The words may run the whole width they are given, and break there.
-    var fills = false
+    /// The text has its rows apart already (``LyricBreaks``) and makes no more.
+    var broken = false
     /// The pictures are up. They outlast the singing by as long as the words
     /// take to come to rest where the plain ones stand.
     @State private var pictured = false
@@ -62,10 +62,10 @@ struct SweptLine: View {
     var body: some View {
         text
             .foregroundStyle(layered ? Color.clear : Color.white)
-            .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
+            .fixedSize(horizontal: broken, vertical: broken)
             .overlay {
                 if layered {
-                    SweepLayers(text: text, clock: clock, offsetMs: offsetMs, look: look, lit: lit, fills: fills)
+                    SweepLayers(text: text, clock: clock, offsetMs: offsetMs, look: look, lit: lit, broken: broken)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                         .transition(.identity)
@@ -120,12 +120,12 @@ private struct SweepLayers: LayerRepresentable {
     let offsetMs: Int32
     let look: LyricSweepLook
     let lit: Bool
-    let fills: Bool
+    let broken: Bool
     @Environment(\.self) private var environment
 
     private func apply(_ view: WordsView) {
         view.follow(clock, offsetMs: offsetMs)
-        view.show(text, look: look, lit: lit, fills: fills, environment: environment)
+        view.show(text, look: look, lit: lit, broken: broken, environment: environment)
     }
 
     #if os(iOS)
@@ -321,7 +321,14 @@ private class LyricStageView: LayerHost {
 
     /// Runs `animation` from one lyric time to another. Before it the layer
     /// shows its first value, after it the layer's own.
-    func animate(_ layer: CALayer, _ animation: CAAnimation, from startMs: Int64, for seconds: Double) {
+    /// `calm` for what moves too slowly to need more than thirty frames a
+    /// second. On a hot phone that is everything.
+    func animate(_ layer: CALayer, _ animation: CAAnimation, from startMs: Int64, for seconds: Double, calm: Bool = false) {
+        #if os(iOS)
+        if calm || ThermalRelief.shared.hot {
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        }
+        #endif
         animation.beginTime = Double(startMs - baseMs) / 1000 + Self.lead
         animation.duration = max(0.001, seconds)
         animation.fillMode = .backwards
@@ -354,18 +361,18 @@ private final class WordsView: LyricStageView {
     private var text = Text(verbatim: "")
     private var look: LyricSweepLook?
     private var environment = EnvironmentValues()
-    private var fills = false
+    private var broken = false
     private var parts: [(holder: CALayer, dim: CALayer, halo: CALayer?)] = []
 
-    func show(_ text: Text, look: LyricSweepLook, lit: Bool, fills: Bool, environment: EnvironmentValues) {
-        let changed = self.look != look || self.text != text || self.fills != fills
+    func show(_ text: Text, look: LyricSweepLook, lit: Bool, broken: Bool, environment: EnvironmentValues) {
+        let changed = self.look != look || self.text != text || self.broken != broken
             || self.environment.displayScale != environment.displayScale
             || self.environment.font != environment.font
             || self.environment.layoutDirection != environment.layoutDirection
         self.text = text
         self.look = look
         self.environment = environment
-        self.fills = fills
+        self.broken = broken
         if lit, free {
             takeUp()
         } else if changed {
@@ -411,7 +418,7 @@ private final class WordsView: LyricStageView {
         stage.sublayers?.forEach { $0.removeFromSuperlayer() }
         parts = []
         guard let look else { return }
-        let sheet = WordSheet(text: text, size: bounds.size, look: look, fills: fills, environment: environment)
+        let sheet = WordSheet(text: text, size: bounds.size, look: look, broken: broken, environment: environment)
         baseMs = sheet.words.compactMap { $0.timing?.startMs }.min() ?? 0
         for word in sheet.words {
             guard let picture = word.picture else { continue }
@@ -532,7 +539,7 @@ private struct WordSheet {
 
     private(set) var words: [Word] = []
 
-    init(text: Text, size: CGSize, look: LyricSweepLook, fills: Bool, environment: EnvironmentValues) {
+    init(text: Text, size: CGSize, look: LyricSweepLook, broken: Bool, environment: EnvironmentValues) {
         // A blur spreads three times its radius. With less room a word at the
         // end of a line glowed up to a hard edge.
         let room = ceil(max(look.glowAlpha > 0 ? look.glowRadius * 3 : 4, look.shadow > 0 ? 9 : 4))
@@ -546,10 +553,9 @@ private struct WordSheet {
                 // A view's size is rounded to whole pixels. Held to a height a
                 // hair too small, a wrapped line would lose its last row, and
                 // without the slack one that just fits would wrap only here.
-                // Where the words have the whole width there is nothing to
-                // allow for: they break here where they break on screen.
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: size.width + (fills ? 0 : 0.5), height: size.height, alignment: .topLeading)
+                // Text with its rows apart is not asked to fit at all.
+                .fixedSize(horizontal: broken, vertical: true)
+                .frame(width: size.width + 0.5, height: size.height, alignment: .topLeading)
                 .padding(room)
                 .environment(\.self, environment))
             picture.scale = scale
@@ -700,6 +706,11 @@ private final class DotsView: LyricStageView {
     /// One swell and settle, and the gathering at the end, in seconds.
     private static let breath = 3.0
     private static let exit = 0.6
+    /// How long after the break begins the first dot comes in, how much later
+    /// each of the others does, and how long one takes.
+    private static let enterDelay = 0.18
+    private static let enterStep = 0.16
+    private static let enter = 0.62
 
     func show(fromMs: Int64, untilMs: Int64, size: CGFloat, spacing: CGFloat, shadow: Double, breathes: Bool) {
         guard (fromMs, untilMs, size, spacing, shadow) != (self.fromMs, self.untilMs, self.size, self.spacing, self.shade)
@@ -718,8 +729,12 @@ private final class DotsView: LyricStageView {
         stage.addSublayer(group)
         breathe(group)
         for index in 0..<3 {
+            let holder = CALayer()
+            holder.frame = CGRect(x: CGFloat(index) * (size + spacing), y: (bounds.height - size) / 2, width: size, height: size)
+            group.addSublayer(holder)
+            appear(holder, index: index)
             let dot = CALayer()
-            dot.frame = CGRect(x: CGFloat(index) * (size + spacing), y: (bounds.height - size) / 2, width: size, height: size)
+            dot.frame = holder.bounds
             dot.cornerRadius = size / 2
             dot.backgroundColor = CGColor(gray: 1, alpha: 1)
             if shade > 0 {
@@ -732,9 +747,36 @@ private final class DotsView: LyricStageView {
             let light = CABasicAnimation(keyPath: "opacity")
             light.fromValue = 0.25
             light.toValue = 1
-            animate(dot, light, from: fromMs + Int64(index) * each, for: Double(each) / 1000)
-            group.addSublayer(dot)
+            animate(dot, light, from: fromMs + Int64(index) * each, for: Double(each) / 1000, calm: true)
+            holder.addSublayer(dot)
         }
+    }
+
+    /// The dots come in one after the other, each growing out of nothing and
+    /// settling, rather than all three being there at once.
+    private func appear(_ holder: CALayer, index: Int) {
+        let start = fromMs + Int64((Self.enterDelay + Double(index) * Self.enterStep) * 1000)
+        // Nothing to see of it in a break that is over almost at once.
+        guard Double(untilMs - fromMs) / 1000 > Self.enterDelay + Self.enterStep * 2 + Self.enter + Self.exit else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        animate(holder, fade, from: start, for: Self.enter * 0.7)
+        guard breathes else { return }
+        let grow = CAKeyframeAnimation(keyPath: "transform.scale")
+        // A spring's way there: quick at first, a touch too far, and back.
+        let steps = 20
+        grow.values = (0...steps).map { step -> Double in
+            let t = Double(step) / Double(steps)
+            return 1 - 0.8 * exp(-5.5 * t) * cos(4.6 * t) * (1 - t)
+        }
+        animate(holder, grow, from: start, for: Self.enter)
+        let rise = CABasicAnimation(keyPath: "transform.translation.y")
+        rise.fromValue = -up(size * 0.45)
+        rise.toValue = 0
+        rise.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+        animate(holder, rise, from: start, for: Self.enter)
     }
 
     /// Whole breaths up to the exit, so the dots are at rest when they gather:
@@ -742,15 +784,19 @@ private final class DotsView: LyricStageView {
     private func breathe(_ group: CALayer) {
         let total = Double(untilMs - fromMs) / 1000
         let waiting = total - Self.exit
-        // A break too short to take a breath only counts itself out.
-        guard breathes, waiting >= Self.breath else { return }
+        guard breathes, waiting > Self.exit else { return }
+        // A break too short to take a breath in only gathers at its end.
         let breaths = (waiting / Self.breath).rounded(.down)
         let points = Int(breaths) * 12
         let peak = (waiting + Self.exit * 0.45) / total
-        var sizes: [Double] = [], times: [Double] = []
-        for point in 0...points {
+        var sizes: [Double] = [1], times: [Double] = [0]
+        for point in 0...points where point > 0 {
             sizes.append(1 + 0.07 * (1 - cos(2 * Double.pi * Double(point) / 12)))
             times.append(Double(point) / Double(points) * waiting / total)
+        }
+        if points == 0 {
+            sizes.append(1)
+            times.append(waiting / total)
         }
         sizes += [1.22, 0.4]
         times += [peak, 1]

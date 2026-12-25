@@ -39,6 +39,7 @@ struct UpNextPane: View {
     /// when selection changes. The controller owns the source of truth.
     @State private var selectionActive = false
     @State private var selectedCount = 0
+    @State private var showLyricsSources = false
 
     /// The queue list, one layout on every platform: the current-track header,
     /// playback pills, "Queue" with its search pill and Add, then source-labelled
@@ -1024,6 +1025,7 @@ struct UpNextPane: View {
             LazyMenu {
                 if let current = controller.current {
                     SongActionButtons(entry: current, showSleepTimer: true, showDebugLog: true)
+                    LyricsSourceButton { showLyricsSources = true }
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -1037,6 +1039,7 @@ struct UpNextPane: View {
             .accessibilityLabel("More")
         }
         .padding(.horizontal, 24)
+        .sheet(isPresented: $showLyricsSources) { LyricsProviderSheet() }
     }
 
     /// What the row-motion animation tracks: every move changes it, nothing

@@ -678,7 +678,7 @@ final class PictureInPictureStage: NSObject {
     }
 
     /// Shrunk to a few pixels and drawn large: a blur without the GPU.
-    nonisolated private static func blurred(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+    nonisolated static func blurred(_ image: CGImage, width: Int, height: Int) -> CGImage? {
         func context(_ width: Int, _ height: Int) -> CGContext? {
             CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                       space: CGColorSpace(name: CGColorSpace.sRGB)!,

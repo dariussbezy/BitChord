@@ -47,9 +47,17 @@ struct LyricLiveActivity: Widget {
                     .contentTransition(.opacity)
                     .frame(maxWidth: 64)
             } minimal: {
-                Image(systemName: "quote.bubble.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                // What is left when the island is shared with the player: the
+                // line itself, as small as it can be read. A symbol only said
+                // that there were lyrics somewhere.
+                Text(verbatim: context.isStale ? "♪" : context.state.line ?? "♪")
+                    .font(.system(size: context.state.line == nil || context.isStale ? 15 : 9, weight: .bold))
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.white)
+                    .contentTransition(.opacity)
+                    .frame(maxWidth: 45)
             }
             .widgetURL(Self.page)
         }

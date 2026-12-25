@@ -412,31 +412,13 @@ final class PlaybackController {
     #if DEBUG
     @ObservationIgnored var recommendationFetchOverride: ((String, @escaping (String?, String?) -> Void) -> Void)?
     #endif
-    var lyrics: [LyricLineDto] = [] {
-        didSet {
-            // Another provider's words, or another track's. Re-timing the same
-            // words keeps the translation made from them.
-            if lyrics.map(\.text) != oldValue.map(\.text) { lyricsTranslator.reset() }
-        }
-    }
+    var lyrics: [LyricLineDto] = []
     /// Empty when lyrics came from the file itself (EmbeddedLyrics).
     var lyricsSourceLabel: String?
     /// The line being repeated, if any. Set through `setLyricLoop`.
     var lyricLoop: LyricLoop?
     @ObservationIgnored var lyricLoopTask: Task<Void, Never>?
     var lyricsLoading = false
-
-    /// Translation and romanisation, and the state the panel's controls read.
-    let lyricsTranslator = LyricsTranslator()
-
-    /// The lyric as it should be shown: the translation when there is one.
-    ///
-    /// Kept beside `lyrics` rather than replacing it, so "Show Original" is
-    /// instant and so a track change cannot leave a translation on screen for
-    /// whatever is playing now.
-    var displayedLyrics: [LyricLineDto] {
-        lyricsTranslator.translatedLines ?? lyrics
-    }
 
     /// Whether a lyric was looked for and none was found, as opposed to one still
     /// being looked for.
@@ -971,6 +953,7 @@ final class PlaybackController {
                 for event in drainTechnicalEvents() { self.debugLog.record(event) }
                 #if os(iOS)
                 LyricActivityController.shared.tick(self)
+                LyricsWindow.shared.tick(self)
                 #endif
                 #if os(macOS)
                 // Runs before the casting guard so DAC volume also leaves when

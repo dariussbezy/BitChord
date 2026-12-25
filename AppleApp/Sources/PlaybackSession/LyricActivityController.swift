@@ -24,8 +24,7 @@ final class LyricActivityController {
     private var shown: Words?
     private var waiting: Words?
     private var sending: Task<Void, Never>?
-    private var timeline: LyricTimeline?
-    private var timedLines: [ObjectIdentifier] = []
+    private let reader = SungLineReader()
     private var retryAfter = Date.distantPast
     private var stoppedSince: Date?
     /// The listener swiped the card away: it stays away until the next launch.
@@ -56,9 +55,9 @@ final class LyricActivityController {
         default: break
         }
 
-        read(player.lyrics)
+        reader.read(player.lyrics)
         guard UIApplication.shared.applicationState != .active else {
-            if timeline == nil {
+            if !reader.timed {
                 if !player.lyricsLoading { end() }
             } else if activity == nil, player.isPlaying {
                 start(words(for: song, player))
@@ -69,42 +68,13 @@ final class LyricActivityController {
         send(words(for: song, player))
     }
 
-    /// Prepared once per lyric, not once per tick.
-    private func read(_ lines: [LyricLineDto]) {
-        if timedLines.count == lines.count, zip(timedLines, lines).allSatisfy({ $0 == ObjectIdentifier($1) }) { return }
-        timedLines = lines.map(ObjectIdentifier.init)
-        timeline = !lines.isEmpty && LyricFocus.shared.isSynced(lines: lines)
-            ? LyricTimeline(lines: lines, synced: true) : nil
-    }
-
     private func words(for song: QueueEntry, _ player: PlaybackController) -> Words {
-        var words = Words(
+        let sung = reader.sung(by: player, leadMs: player.isPlaying ? Self.leadMs : 0)
+        return Words(
             title: String(song.title.prefix(120)), artist: String(song.artist.prefix(120)),
-            line: nil, next: nil, playing: player.isPlaying || player.isBuffering
+            line: sung.line.map { String($0.prefix(200)) }, next: sung.next.map { String($0.prefix(200)) },
+            playing: player.isPlaying || player.isBuffering
         )
-        // A hot phone is spared a redraw for every line.
-        guard let timeline, !ThermalRelief.shared.hot else { return words }
-        let lead = player.isPlaying ? Self.leadMs : 0
-        let ms = Int64(player.livePosition(at: Date()) * 1000) - Int64(LyricsOffsetBridge.offsetMs()) + lead
-        let focus = timeline.focus(at: max(0, ms), document: nil)
-        let lines = player.lyrics
-        let from: Int
-        if focus.active.isEmpty {
-            from = focus.gap.map { $0 + 1 } ?? focus.lead
-        } else {
-            words.line = Self.text(lines, at: focus.lead)
-            from = focus.lead + 1
-        }
-        if let next = lines.indices.first(where: { $0 >= from && !lines[$0].isGap }) {
-            words.next = Self.text(lines, at: next)
-        }
-        return words
-    }
-
-    private static func text(_ lines: [LyricLineDto], at index: Int) -> String? {
-        guard lines.indices.contains(index) else { return nil }
-        let text = lines[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : String(text.prefix(200))
     }
 
     private func start(_ words: Words) {

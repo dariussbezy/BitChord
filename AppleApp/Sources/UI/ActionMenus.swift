@@ -412,12 +412,12 @@ struct NowPlayingMorePopover: View {
                 popoverRow("Speed & Pitch…", systemImage: "gauge.with.needle") {
                     DispatchQueue.main.async { showSpeedPitch = true }
                 }
-                if !controller.displayedLyrics.isEmpty {
+                if !controller.lyrics.isEmpty {
                     popoverRow("Lyrics Offset…", systemImage: "text.quote") {
                         DispatchQueue.main.async { showLyricsOffset = true }
                     }
                 }
-                popoverRow("Lyrics Source…", systemImage: "text.badge.checkmark") {
+                popoverRow(lyricsSourceTitle, systemImage: "text.badge.checkmark") {
                     DispatchQueue.main.async { showLyricsSources = true }
                 }
                 if let onShareLyrics {
@@ -455,6 +455,11 @@ struct NowPlayingMorePopover: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+
+    private var lyricsSourceTitle: LocalizedStringKey {
+        guard let source = controller.lyricsSourceLabel, !source.isEmpty else { return "Lyrics Source…" }
+        return "Lyrics by \(source)"
     }
 
     private func popoverRow(
@@ -698,14 +703,22 @@ struct NowPlayingMoreMenuContent: View {
         Button("Speed & Pitch…", systemImage: "gauge.with.needle") {
             DispatchQueue.main.async { showSpeedPitch = true }
         }
-        if !controller.displayedLyrics.isEmpty {
+        if !controller.lyrics.isEmpty {
             Button("Lyrics Offset…", systemImage: "text.quote") {
                 DispatchQueue.main.async { showLyricsOffset = true }
             }
         }
-        Button("Lyrics Source…", systemImage: "text.badge.checkmark") {
-            DispatchQueue.main.async { showLyricsSources = true }
+        LyricsSourceButton { showLyricsSources = true }
+        #if os(iOS)
+        if LyricsWindow.supported, LyricsWindow.shared.on || !controller.lyrics.isEmpty {
+            Button(
+                LyricsWindow.shared.on ? "Close Floating Lyrics" : "Floating Lyrics",
+                systemImage: LyricsWindow.shared.on ? "pip.exit" : "pip.enter"
+            ) {
+                LyricsWindow.shared.toggle(controller)
+            }
         }
+        #endif
         if let onShareLyrics {
             Button("Share Lyrics…", systemImage: "quote.bubble", action: onShareLyrics)
         }
@@ -766,6 +779,24 @@ struct NowPlayingMoreMenuContent: View {
                 SongRatingActions.startDownload(entry, toast: toast)
             }
         }
+    }
+}
+
+/// Whose lyrics the playing song has, and the way to choose another source.
+struct LyricsSourceButton: View {
+    /// Shows the sources. Called once the menu is out of the way.
+    let choose: () -> Void
+    @Environment(PlaybackController.self) private var controller
+
+    var body: some View {
+        Button(title, systemImage: "text.badge.checkmark") {
+            DispatchQueue.main.async { choose() }
+        }
+    }
+
+    private var title: String {
+        guard let source = controller.lyricsSourceLabel, !source.isEmpty else { return String(localized: "Lyrics Source…") }
+        return String(localized: "Lyrics by \(source)")
     }
 }
 

@@ -562,14 +562,18 @@ extension PlaybackController {
                     // every track. The safety overlap is already queued, so
                     // while the song has a minute or more to run, wait for the
                     // finished files; only a transition that is close plans
-                    // from what has arrived. A hot or low-power device holds
-                    // finished files to the same deadline.
+                    // from what has arrived.
                     // And not in a song's first seconds, which are already the
                     // busiest: the player, lyrics and artwork all change then.
-                    while Date() < quietUntil
-                        || !(Self.fileSettled(currentSource) && Self.fileSettled(resolved.source))
-                        || Self.holdsEarlyAnalysis {
+                    // A hot or low-power device starts on finished files with
+                    // three minutes to go, not with one: in the last minute the
+                    // engine stops spreading the work out, so holding it until
+                    // then made a hot phone do all of it at once.
+                    while true {
                         let remaining = outgoingDuration - engine.positionSeconds()
+                        guard Date() < quietUntil
+                            || !(Self.fileSettled(currentSource) && Self.fileSettled(resolved.source))
+                            || (Self.holdsEarlyAnalysis && remaining > safetyFade + 180) else { break }
                         if outgoingDuration <= 0 || remaining < safetyFade + 60 { break }
                         if PageSession.generation() != accountGeneration { return }
                         try await Task.sleep(nanoseconds: 2_000_000_000)

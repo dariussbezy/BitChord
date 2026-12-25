@@ -32,10 +32,6 @@ extension PlaybackController {
         // stale "there are none" from the previous one would say so about this
         // one before anyone had asked.
         attemptedLyrics = false
-        // A translation belongs to the lyric it was made from. Carrying it across
-        // a track change would show one song's words over another's music, which is
-        // worse than having no translation at all.
-        lyricsTranslator.reset()
         // A remote library's file is "local" in the sense that it needs no download,
         // but its `source` is an `https` address and cannot be opened for tags. Asking
         // again here is what keeps a remote row from trying to read a URL as a file.

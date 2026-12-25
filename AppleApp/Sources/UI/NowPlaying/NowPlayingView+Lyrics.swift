@@ -94,7 +94,7 @@ extension NowPlayingView {
             pane = pane == .lyrics ? .main : .lyrics
         } label: {
             LyricStripView(
-                lines: controller.displayedLyrics,
+                lines: controller.lyrics,
                 clock: lyricsClock,
                 offsetMs: lyricsOffsetMs,
                 loading: controller.lyricsLoading,
@@ -125,7 +125,7 @@ extension NowPlayingView {
     /// showing the same thing in two sizes.
     private var currentLyric: String? {
         CurrentLyricLine.line(
-            in: controller.displayedLyrics,
+            in: controller.lyrics,
             at: controller.positionSecond,
             offsetMs: lyricsOffsetMs
         )

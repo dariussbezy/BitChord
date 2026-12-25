@@ -52,7 +52,7 @@ struct MiniPlayerView: View {
                 // this line with everything else.
                 TimelineView(.animation(minimumInterval: 0.25, paused: !controller.isPlaying)) { timeline in
                     if let line = CurrentLyricLine.line(
-                        in: controller.displayedLyrics,
+                        in: controller.lyrics,
                         at: controller.livePosition(at: timeline.date),
                         offsetMs: LyricsOffsetBridge.offsetMs()
                     ) {
