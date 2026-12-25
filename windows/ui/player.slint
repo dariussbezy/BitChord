@@ -244,7 +244,7 @@ component LyricsView {
         height: root.height;
         content-width: root.width;
         content-height: lines.preferred-height;
-        animate content-y { duration: root.browsing ? 0ms : 620ms; easing: spring; }
+        animate content-y { duration: root.browsing ? 0ms : 620ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
         flicked => { root.browsing = true; back.running = false; back.running = true; }
         lines := VerticalLayout {
             width: root.width;
@@ -303,7 +303,7 @@ component QueueView {
             width: flick.width;
             height: 58px;
             z: root.carried == i ? 1 : 0;
-            animate y { duration: root.carried >= 0 && root.carried != i ? 220ms : 0ms; easing: spring; }
+            animate y { duration: root.carried >= 0 && root.carried != i ? 220ms : 0ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
             visible: self.y + self.height > -flick.content-y && self.y < -flick.content-y + flick.height;
             if row.heading != "": Text {
                 x: 14px;
@@ -401,7 +401,7 @@ export component FullPlayer {
         y: 0;
         width: root.left;
         height: root.height;
-        animate width { duration: 460ms; easing: spring; }
+        animate width { duration: 460ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
         VerticalLayout {
             width: root.cover;
             alignment: center;

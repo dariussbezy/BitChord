@@ -286,7 +286,7 @@ component Shelf {
         interactive: false;
         content-width: root.songs ? ceil(root.block.songs.length / 4) * (root.column + 16px) + 60px : root.block.cards.length * 190px + 48px;
         content-height: root.height;
-        animate content-x { duration: 420ms; easing: spring; }
+        animate content-x { duration: 420ms; easing: cubic-bezier(0.2, 0.9, 0.25, 1); }
         if !root.songs: Rectangle {
             for card[i] in root.block.cards: CardView {
                 x: 30px + i * 190px;

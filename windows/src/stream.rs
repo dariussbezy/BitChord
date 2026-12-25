@@ -328,9 +328,7 @@ pub fn open(video_id: &str, quality: Quality) -> Arc<Fetch> {
         return fetch.clone();
     }
     if path.exists() && !mark(&path, ".grow").exists() {
-        if let Ok(file) = File::options().write(true).open(&path) {
-            let _ = file.set_modified(std::time::SystemTime::now());
-        }
+        let _ = fs::write(mark(&path, ".complete"), b"1");
         return ready_file(path);
     }
     let fetch = Arc::new(Fetch {
@@ -347,7 +345,7 @@ pub fn open(video_id: &str, quality: Quality) -> Arc<Fetch> {
     std::thread::Builder::new()
         .name("song-fetch".into())
         .spawn(move || {
-            match bring(&id, quality, &task) {
+            match bring(&task, |skip| resolve(&id, quality, skip)) {
                 Ok(()) => task.set(State::Done),
                 Err(why) => {
                     clean(&task.path);
@@ -376,10 +374,13 @@ fn disk(error: std::io::Error) -> Error {
 /// Enough for the engine to read the header and start.
 const PLAYABLE: u64 = 192 * 1024;
 
-fn bring(video_id: &str, quality: Quality, fetch: &Fetch) -> Result<()> {
-    fs::create_dir_all(songs_dir()).map_err(disk)?;
+/// `find` names the song's address; its argument skips identities that failed.
+fn bring(fetch: &Fetch, find: impl Fn(usize) -> Result<Stream>) -> Result<()> {
+    if let Some(folder) = fetch.path.parent() {
+        fs::create_dir_all(folder).map_err(disk)?;
+    }
     clean(&fetch.path);
-    let mut stream = resolve(video_id, quality, 0)?;
+    let mut stream = find(0)?;
     fs::write(mark(&fetch.path, ".grow"), b"").map_err(disk)?;
     let mut file = File::create(&fetch.path).map_err(disk)?;
     let (mut have, mut tries) = (0u64, 0usize);
@@ -414,7 +415,7 @@ fn bring(video_id: &str, quality: Quality, fetch: &Fetch) -> Result<()> {
                 // The address was refused or ran out. A new one continues the
                 // same file only when it is the very same recording.
                 tries += 1;
-                let fresh = resolve(video_id, quality, tries.min(IDENTITIES.len() - 1))?;
+                let fresh = find(tries.min(IDENTITIES.len() - 1))?;
                 if have > 0 && (fresh.length != stream.length || fresh.opus != stream.opus) {
                     return Err(Error::Refused("The song stopped arriving.".into()));
                 }
@@ -532,6 +533,94 @@ mod tests {
         assert_eq!((best.kbps, best.opus, best.length), (141, true, Some(3100)));
         assert_eq!((best.loudness_db, best.seconds), (Some(-3.5), Some(215.0)));
         assert_eq!(pick(&answer(), Quality::Saver, 1).unwrap().kbps, 65);
+    }
+
+    /// Serves `song` in ranges and refuses the requests `refuse` names.
+    fn server(song: Vec<u8>, refuse: &'static [usize]) -> String {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/song", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (count, socket) in listener.incoming().enumerate() {
+                let mut socket = socket.unwrap();
+                let mut range = (0, 0);
+                for line in BufReader::new(socket.try_clone().unwrap()).lines() {
+                    let line = line.unwrap().to_lowercase();
+                    if let Some(asked) = line.strip_prefix("range: bytes=") {
+                        let (from, to) = asked.split_once('-').unwrap();
+                        range = (from.parse::<usize>().unwrap(), to.parse::<usize>().unwrap());
+                    }
+                    if line.is_empty() {
+                        break;
+                    }
+                }
+                let answer = if refuse.contains(&count) {
+                    b"HTTP/1.1 403 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+                } else {
+                    let part = &song[range.0..(range.1 + 1).min(song.len())];
+                    let head = format!(
+                        "HTTP/1.1 206 Part\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        part.len()
+                    );
+                    [head.as_bytes(), part].concat()
+                };
+                let _ = socket.write_all(&answer);
+            }
+        });
+        url
+    }
+
+    fn new_fetch(name: &str) -> Fetch {
+        let path = std::env::temp_dir().join(format!("bitchord-fetch-{}-{name}", std::process::id())).join("song.audio");
+        Fetch {
+            path,
+            info: Mutex::default(),
+            state: Mutex::new(State::Starting),
+            changed: Condvar::new(),
+            cancel: AtomicBool::new(false),
+        }
+    }
+
+    fn stream(url: &str, length: Option<u64>) -> Stream {
+        Stream { url: url.into(), kbps: 128, opus: true, length, loudness_db: Some(-2.0), seconds: Some(9.0), chunk: 100_000 }
+    }
+
+    #[test]
+    fn a_song_arrives_whole_even_when_a_part_is_refused() {
+        let song: Vec<u8> = (0..450_321u32).map(|i| (i * 7 % 251) as u8).collect();
+        let url = server(song.clone(), &[2]);
+        let fetch = new_fetch("whole");
+        let asked = Mutex::new(Vec::new());
+        bring(&fetch, |skip| {
+            asked.lock().unwrap().push(skip);
+            Ok(stream(&url, Some(450_321)))
+        })
+        .unwrap();
+        assert_eq!(fs::read(&fetch.path).unwrap(), song);
+        assert_eq!(*asked.lock().unwrap(), [0, 1], "a refusal moves on to the next identity");
+        assert_eq!(*fetch.state.lock().unwrap(), State::Playable);
+        assert!(mark(&fetch.path, ".complete").exists() && !mark(&fetch.path, ".grow").exists());
+        assert_eq!(read_info(&fetch.path).loudness_db, Some(-2.0));
+        fs::remove_dir_all(fetch.path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_song_of_unknown_length_ends_where_it_ends() {
+        let song = vec![7u8; 230_000];
+        let url = server(song.clone(), &[]);
+        let fetch = new_fetch("unknown");
+        bring(&fetch, |_| Ok(stream(&url, None))).unwrap();
+        assert_eq!(fs::read(&fetch.path).unwrap(), song);
+        fs::remove_dir_all(fetch.path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn another_recording_never_continues_a_song() {
+        let url = server(vec![1; 400_000], &[1]);
+        let fetch = new_fetch("other");
+        let result = bring(&fetch, |skip| Ok(stream(&url, Some(400_000 + skip as u64))));
+        assert!(result.is_err());
+        fs::remove_dir_all(fetch.path.parent().unwrap()).unwrap();
     }
 
     #[test]

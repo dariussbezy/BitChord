@@ -338,14 +338,29 @@ fn load_login() -> Login {
     read().unwrap_or_default()
 }
 
+/// Notes kept beside a song; `.complete` is touched whenever the song is used.
+const NOTES: [&str; 3] = ["complete", "info", "grow"];
+
 /// Deletes the least recently used files until the folder fits `limit` bytes.
 pub fn trim(dir: &Path, limit: u64, keep: &[String]) {
     let Ok(entries) = fs::read_dir(dir) else { return };
+    let beside = |path: &Path, note: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".{note}"));
+        PathBuf::from(name)
+    };
     let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
         .flatten()
         .filter_map(|e| {
-            let meta = e.metadata().ok().filter(|m| m.is_file())?;
-            Some((meta.modified().ok()?, meta.len(), e.path()))
+            let (meta, path) = (e.metadata().ok().filter(|m| m.is_file())?, e.path());
+            let note = path.extension().is_some_and(|x| NOTES.iter().any(|n| x == *n));
+            if note && path.with_extension("").exists() {
+                return None;
+            }
+            // The song's own date must stay: what Automix knows of it is filed
+            // under that date.
+            let used = fs::metadata(beside(&path, "complete")).and_then(|m| m.modified());
+            Some((used.or_else(|_| meta.modified()).ok()?, meta.len(), path))
         })
         .collect();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
@@ -360,6 +375,7 @@ pub fn trim(dir: &Path, limit: u64, keep: &[String]) {
         }
         if fs::remove_file(&path).is_ok() {
             total -= size;
+            NOTES.iter().for_each(|note| drop(fs::remove_file(beside(&path, note))));
         }
     }
 }
@@ -405,8 +421,14 @@ mod tests {
         }
         trim(&dir, 200, &["kept".into()]);
         assert!(!dir.join("old").exists() && dir.join("kept").exists() && dir.join("new").exists());
+        // Used lately, though its own date is old; its note goes with it.
+        fs::write(dir.join("used"), vec![0; 100]).unwrap();
+        fs::File::options().write(true).open(dir.join("used")).unwrap().set_modified(UNIX_EPOCH).unwrap();
+        fs::write(dir.join("used.complete"), "").unwrap();
+        trim(&dir, 200, &["kept".into()]);
+        assert!(dir.join("used").exists() && !dir.join("new").exists());
         trim(&dir, 0, &["kept".into()]);
-        assert!(dir.join("kept").exists() && !dir.join("new").exists());
+        assert!(dir.join("kept").exists() && !dir.join("used").exists() && !dir.join("used.complete").exists());
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -945,23 +945,16 @@ impl Arming {
         let Some(plan) = plan else { return };
         self.announce(plan.clone());
 
-        // The study of both songs is heavy. It waits for whole files, stays out
-        // of the opening, and keeps away from a game until the end is near.
+        // The study of both songs waits for whole files and stays out of the
+        // opening. With a game in front nothing new is studied at all: songs
+        // already known still mix on the beat, others keep the plain overlap.
         let arriving = |path: &str| Path::new(&format!("{path}.grow")).exists();
+        let gaming = || self.settings.game_mode && system::game_running() && !self.known(&path, &plan, incoming);
         let ready = self.rest_while(plan.fade_seconds + 60.0, || {
-            self.engine.position_seconds() < 20.0
-                || arriving(&path)
-                || arriving(&self.current.path)
-                || (self.settings.game_mode && system::game_running())
+            self.engine.position_seconds() < 20.0 || arriving(&path) || arriving(&self.current.path) || gaming()
         });
-        if !ready || !crate::models::ready() {
+        if !ready || !crate::models::ready() || gaming() {
             return;
-        }
-        if self.settings.game_mode && system::game_running() {
-            // Only what is already known about the two songs; no new study.
-            self.engine.set_automix_performance("EFFICIENT".into());
-        } else {
-            self.engine.set_automix_performance("BALANCED".into());
         }
         self.engine.set_automix_thread_cap(Some(2));
         self.engine.set_analysis_paced(true);
@@ -990,6 +983,19 @@ impl Arming {
         if self.wanted() && self.left() > plan.fade_seconds + 2.0 && self.queue(&path, &info, Some(mixed.clone())) {
             self.announce(mixed);
         }
+    }
+
+    /// Whether both songs were studied before, now or in another session.
+    fn known(&self, path: &str, plan: &TransitionPlanRec, incoming: f64) -> bool {
+        let pair = native_core::mix_pair_info(
+            self.current.path.clone(),
+            path.to_owned(),
+            plan.clone(),
+            self.outgoing_seconds,
+            incoming,
+            0.0,
+        );
+        pair.outgoing.analysed && pair.incoming.analysed
     }
 
     fn announce(&self, plan: TransitionPlanRec) {

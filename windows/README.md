@@ -35,9 +35,10 @@ branch also builds it on GitHub; the download is on the run's page.
 - One timer follows the song. It runs with every frame only while words light
   up on screen, twice a second for the time alone, and not at all when nothing
   shows.
-- With a full-screen game in front, the study Automix needs waits for the last
-  minute of the song, on two of the lowest-priority threads. The mixer itself
-  runs above everything, in short bursts, so a busy processor makes no gaps.
+- Automix studies each new song once, on one thread of the lowest priority, and
+  remembers it. With a full-screen game in front it studies nothing: songs it
+  knows still mix on the beat, others overlap plainly. The mixer itself runs
+  above everything, in short bursts, so a busy processor makes no gaps.
 - `cargo run --release --example measure` (Linux) prints what each state costs.
 
 ## Trying it without Windows

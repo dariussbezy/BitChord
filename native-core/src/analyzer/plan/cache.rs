@@ -122,7 +122,11 @@ pub(super) mod analysis_cache {
             // to the developer's real application cache.
             return TEST_DISK_DIR.with(|value| value.borrow().clone());
         }
-        #[cfg(not(test))]
+        #[cfg(all(not(test), windows))]
+        return std::env::var_os("LOCALAPPDATA")
+            .map(std::path::PathBuf::from)
+            .map(|local| local.join("BitChord").join("cache").join("analysis"));
+        #[cfg(all(not(test), not(windows)))]
         std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
             .map(|home| home.join("Library/Caches/BitChord/Analysis"))
