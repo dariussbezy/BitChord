@@ -7,26 +7,35 @@ on:
   push:
     branches: ['claude/**']
   workflow_dispatch:
+  # ios-ipa-xcode26.yml runs these same steps on a machine that is easier to get.
+  workflow_call:
+    inputs:
+      xcode:
+        type: string
+        default: '27'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-ipa-${{ github.ref }}
+  group: ios-ipa-${{ inputs.xcode == '26' && '26-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   ipa:
-    # The app links the iOS 27 SDK, which only this image has.
-    runs-on: xcode-27
+    # The app links the iOS 27 SDK, which only the xcode-27 image has. GitHub
+    # often has none free, so it can also be built without what iOS 27 added.
+    runs-on: ${{ inputs.xcode == '26' && 'macos-26' || 'xcode-27' }}
+    env:
+      XCODE: ${{ inputs.xcode || '27' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 27
+      - name: Select Xcode
         run: |
-          xcode="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)"
-          [[ -n "$xcode" ]] || { echo "::error::This runner image has no Xcode 27"; ls -d /Applications/Xcode*.app; exit 1; }
+          xcode="$(ls -d /Applications/Xcode_$XCODE*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)"
+          [[ -n "$xcode" ]] || { echo "::error::This runner image has no Xcode $XCODE"; ls -d /Applications/Xcode*.app; exit 1; }
           sudo xcode-select -s "$xcode/Contents/Developer"
           xcodebuild -version
           # Xcode ships without the Metal compiler the Mix view's shader needs.
@@ -54,8 +63,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native-core/target
-          key: ios-ipa-${{ runner.os }}-${{ hashFiles('native-core/Cargo.lock', '*.gradle.kts', 'shared/*.gradle.kts', 'vendor/innertubex/*.gradle.kts', 'vendor/quackjs/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: ios-ipa-${{ runner.os }}-
+          key: ios-ipa-${{ inputs.xcode == '26' && 'x26-' || '' }}${{ runner.os }}-${{ hashFiles('native-core/Cargo.lock', '*.gradle.kts', 'shared/*.gradle.kts', 'vendor/innertubex/*.gradle.kts', 'vendor/quackjs/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: ios-ipa-${{ inputs.xcode == '26' && 'x26-' || '' }}${{ runner.os }}-
 
       - name: Build the audio engine
         run: NATIVE_TARGETS="aarch64-apple-darwin aarch64-apple-ios" scripts/build-native-core.sh
@@ -74,6 +83,14 @@ jobs:
             ~/.cargo/git
             native-core/target
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # Its framework is not in this SDK; the code asks before importing it.
+      - name: Leave out Music Understanding
+        if: inputs.xcode == '26'
+        run: |
+          sed -i '' -e '/OTHER_LDFLAGS:.*MusicUnderstanding/d' \
+            -e '/- sdk: MusicUnderstanding.framework/{N;d;}' AppleApp/project.yml
+          ! grep -n 'MusicUnderstanding' AppleApp/project.yml
 
       - name: Build the IPA
         run: |
@@ -96,7 +113,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BitChord-iPhone
+          name: BitChord-iPhone${{ inputs.xcode == '26' && '-Xcode26' || '' }}
           path: build/release/*.ipa
           if-no-files-found: error
           retention-days: 14
