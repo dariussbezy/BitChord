@@ -150,7 +150,31 @@ struct MeshBackdrop: View {
         PlatformSettings.shared.getBoolean(key: "legacy_mesh_gradient", default: false)
     }
 
+    /// The mesh is drawn and blurred at a quarter of its size, flattened, and
+    /// scaled back up. Left as a live blur, the whole 64pt full-screen pass was
+    /// worked out again for every frame anything above it moved (the scrubber,
+    /// a crawling title, each sung word), long after the mesh itself had come
+    /// to rest. Flattened it is one small picture, and it holds no detail that
+    /// the smaller size could lose.
+    private static let meshDownscale: CGFloat = 4
+
     private var animatedMesh: some View {
+        GeometryReader { geo in
+            let small = CGSize(width: geo.size.width / Self.meshDownscale, height: geo.size.height / Self.meshDownscale)
+            meshCanvas
+                .frame(width: small.width, height: small.height)
+                .background(base)
+                .blur(radius: reduceBlur ? 0 : 64 / Self.meshDownscale)
+                .drawingGroup()
+                .scaleEffect(1.3 * Self.meshDownscale)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private var meshCanvas: some View {
         let blobs = [blob0, blob1, blob2, blob3]
         return Canvas { context, size in
             let anchors: [(CGFloat, CGFloat)] = [
@@ -182,12 +206,6 @@ struct MeshBackdrop: View {
                 )
             )
         }
-        .background(base)
-        .blur(radius: reduceBlur ? 0 : 64)
-        .scaleEffect(1.3)
-        .clipped()
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
     }
 
     private func apply(_ mesh: ArtworkPalette.MeshBlobs, animated: Bool, duration: Double = 1.4) {

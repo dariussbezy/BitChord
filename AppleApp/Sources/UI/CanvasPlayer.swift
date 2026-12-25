@@ -56,7 +56,7 @@ struct CanvasPlayer: View {
 
     private static let handoverDuration = 0.25
 
-    private var motionAllowed: Bool { !reduceMotion && !lowPower }
+    private var motionAllowed: Bool { !reduceMotion && !lowPower && !ThermalRelief.shared.hot }
 
     private var desired: CanvasSlot? {
         guard motionAllowed, let url else { return nil }

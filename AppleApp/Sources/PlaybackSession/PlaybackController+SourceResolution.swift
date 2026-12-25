@@ -714,6 +714,11 @@ extension PlaybackController {
     /// not request media bytes; the opening range remains coupled to playback.
     func warmUpcoming(around index: Int, generation: UInt64) {
         guard state == .playing || state == .buffering || state == .paused else { return }
+        // A restored session is paused with nothing loaded. Resolving its next
+        // songs then ran the whole YouTube lookup up to three times at every
+        // cold launch, for URLs that go stale 20 seconds later. The first play
+        // comes back through here once its track is loaded.
+        guard state != .paused || engineLoadedId != nil else { return }
         guard NetworkQuality.shared.connected, !OfflinePlaybackPolicy.isEnabled, repeatMode != .one else {
             urlPrefetchTask?.cancel(); urlPrefetchFingerprint = nil
             return
