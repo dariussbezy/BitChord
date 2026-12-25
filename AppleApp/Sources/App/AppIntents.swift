@@ -87,12 +87,6 @@ final class AppServices {
         case .pause: if running { controller.togglePlayPause() }
         case .next: controller.next()
         case .previous: controller.previous()
-        case .pinLyrics:
-            #if os(iOS)
-            LyricActivityController.shared.pin(controller)
-            #else
-            break
-            #endif
         }
     }
 

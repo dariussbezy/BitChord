@@ -31,9 +31,6 @@ final class LyricsWindow {
 
     @ObservationIgnored private var stage: LyricsWindowStage?
 
-    /// It is on screen.
-    var open: Bool { stage?.active == true }
-
     func toggle(_ player: PlaybackController) {
         set(!on)
         if on { ready(player) } else { close() }
@@ -135,7 +132,7 @@ private final class LyricsWindowStage: NSObject {
     private var soon: Task<Void, Never>?
     private var reported: (playing: Bool, duration: Double) = (false, -1)
 
-    private(set) var active = false
+    private var active = false
     /// How many ticks in a row found the app in front, or away.
     private var inFront = 0, away = 0
     /// How many frames the layer was given. The system calls the window possible

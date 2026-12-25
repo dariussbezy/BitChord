@@ -13,9 +13,10 @@ import UIKit
 /// iOS lets only an update every several seconds through, which left an old
 /// line standing. So each one carries the lines to come and when they are sung,
 /// and another is sent only when those run low or the song did something else.
-/// Holding the island open is the exception: iOS opens it for an update that
-/// alerts, for a few seconds and over whatever app is in use, and an alert for
-/// each line keeps it so.
+///
+/// None of them alerts. An alert is the one thing that opens the island over
+/// another app, but only for seconds, and the phone vibrates for each: the
+/// floating window is for words that stay (`LyricsWindow`).
 ///
 /// The system lets an app start an activity only while it is open. One is
 /// therefore started as soon as a song with timed lyrics plays, and kept across
@@ -24,7 +25,6 @@ import UIKit
 final class LyricActivityController {
     static let shared = LyricActivityController()
     static let settingKey = "lyrics_live_activity"
-    static let staysKey = "lyrics_island_stays"
 
     typealias Words = LyricActivityAttributes.ContentState
 
@@ -44,8 +44,7 @@ final class LyricActivityController {
     private var sent: Sent?
     /// The row the last tick found.
     private var row: Int?
-    private var alertedAt = Date.distantPast
-    private var waiting: (words: Words, alert: Bool)?
+    private var waiting: Words?
     private var sending: (turn: Int, since: Date)?
     private var turn = 0
     private let reader = SungLineReader()
@@ -54,17 +53,13 @@ final class LyricActivityController {
     /// The listener swiped the card away: it stays away until the next launch.
     private var dismissed = false
     private var prepared = false
-    /// The phone is being locked: no alert may light it up again.
-    private var quietUntil = Date.distantPast
+    private var lockedAt = Date.distantPast
 
     /// As many lines as an update carries, and after how many of them the next
     /// is sent. The small island has the words of only the first few.
     private static let carried = 10, spent = 3
     /// Of the four kilobytes an update may have.
     private static let roomForText = 2_400
-    /// A line sooner than this after an alert finds the island still open, and
-    /// one that lasts longer than this needs another to keep it so.
-    private static let alertGap: TimeInterval = 2.5, alertHold: TimeInterval = 4.5
 
     func tick(_ player: PlaybackController) {
         if !prepared { prepare() }
@@ -99,18 +94,7 @@ final class LyricActivityController {
     }
 
     /// The phone is being locked, or is.
-    var locking: Bool { Date() < quietUntil || !UIApplication.shared.isProtectedDataAvailable }
-
-    /// The pin in the opened island.
-    func pin(_ player: PlaybackController) {
-        PlatformSettings.shared.putBoolean(key: Self.staysKey, value: !Self.stays)
-        guard activity != nil, let song = player.current else { return }
-        send(compose(song, player), alert: false)
-    }
-
-    private static var stays: Bool {
-        PlatformSettings.shared.getBoolean(key: staysKey, default: true)
-    }
+    var locking: Bool { Date().timeIntervalSince(lockedAt) < 15 || !UIApplication.shared.isProtectedDataAvailable }
 
     // MARK: - What is sent, and when
 
@@ -118,27 +102,13 @@ final class LyricActivityController {
         let now = Date(), clock = reader.clock(player), found = reader.number(at: clock)
         let turned = found != row
         row = found
-        let hold = holdsOpen(player) && wantsAlert(turned: turned, sung: reader.timed && found >= 0, now: now)
-        guard hold || outdated(song, player, clock: clock, turned: turned, now: now) else { return }
-        if hold { alertedAt = now }
-        send(compose(song, player), alert: hold)
-    }
-
-    private func holdsOpen(_ player: PlaybackController) -> Bool {
-        // Only over an app in use, and not next to the floating window.
-        Self.stays && player.isPlaying && UIApplication.shared.applicationState == .background
-            && !locking && !LyricsWindow.shared.open
-    }
-
-    private func wantsAlert(turned: Bool, sung: Bool, now: Date) -> Bool {
-        guard sung else { return false }
-        let since = now.timeIntervalSince(alertedAt)
-        return turned ? since > Self.alertGap : since > Self.alertHold
+        guard outdated(song, player, clock: clock, turned: turned, now: now) else { return }
+        send(compose(song, player))
     }
 
     private func outdated(_ song: QueueEntry, _ player: PlaybackController, clock: Int64, turned: Bool, now: Date) -> Bool {
         guard let sent, sent.song == song.id, sent.edition == reader.edition, sent.playing == player.isPlaying,
-              sent.rate == player.effectivePlaybackRate, sent.words.stays == Self.stays else { return true }
+              sent.rate == player.effectivePlaybackRate else { return true }
         let passed = now.timeIntervalSince(sent.at)
         let expected = sent.clock + (sent.playing ? Int64(passed * 1000 * sent.rate) : 0)
         // Somewhere else in the song than the lines sent count on. A stream that
@@ -155,13 +125,16 @@ final class LyricActivityController {
     private func compose(_ song: QueueEntry, _ player: PlaybackController) -> Sent {
         let now = Date(), clock = reader.clock(player), rate = player.effectivePlaybackRate
         let script = reader.script(from: clock, count: player.isPlaying ? Self.carried : 0)
+        let known = sent.map { [$0.words.now] + $0.words.ahead } ?? []
         func line(_ step: SungLineReader.Script.Step) -> Words.Line {
-            Words.Line(
-                row: step.number, from: now.addingTimeInterval(Double(step.ms - clock) / 1000 / max(rate, 0.1)),
-                text: step.line.map { String($0.prefix(160)) }
-            )
+            let text = step.line.map { String($0.prefix(160)) }
+            let from = now.addingTimeInterval(Double(step.ms - clock) / 1000 / max(rate, 0.1))
+            // A line already sent keeps its moment to the letter: one that moved
+            // by a hair would be drawn anew, and blink.
+            let same = known.first { $0.row == step.number && $0.text == text && abs($0.from.timeIntervalSince(from)) < 0.3 }
+            return same ?? Words.Line(row: step.number, from: from, text: text)
         }
-        var words = Words(now: line(script.now), ahead: [], next: nil, stays: Self.stays)
+        var words = Words(now: line(script.now), ahead: [], next: nil)
         var room = Self.roomForText - (words.now.text?.utf8.count ?? 0)
         for step in script.ahead {
             let coming = line(step)
@@ -194,9 +167,9 @@ final class LyricActivityController {
 
     /// One update at a time, and only the newest of those that waited. One that
     /// takes the system too long is not waited for.
-    private func send(_ next: Sent, alert: Bool) {
+    private func send(_ next: Sent) {
         sent = next
-        waiting = (next.words, alert || waiting?.alert == true)
+        waiting = next.words
         if let sending, Date().timeIntervalSince(sending.since) < 5 { return }
         turn += 1
         let mine = turn
@@ -206,20 +179,12 @@ final class LyricActivityController {
                 self.waiting = nil
                 let began = Date()
                 self.sending = (mine, began)
-                await activity.update(
-                    Self.content(next.words), alertConfiguration: next.alert ? Self.alert(next.words) : nil
-                )
+                await activity.update(Self.content(next))
                 let took = Date().timeIntervalSince(began)
                 if took > 2 { PlaybackDebugLog.shared.record("lyric activity update took \(Int(took)) s") }
             }
             if let self, self.sending?.turn == mine { self.sending = nil }
         }
-    }
-
-    /// Opens the island. Its sound is a tenth of a second of silence: iOS wants
-    /// one, and its own would play over the song. The words are for a watch.
-    private static func alert(_ words: Words) -> AlertConfiguration {
-        AlertConfiguration(title: "Lyrics", body: "\(words.now.text ?? "♪")", sound: .named("LyricSilence.wav"))
     }
 
     private static func content(_ words: Words) -> ActivityContent<Words> {
@@ -253,7 +218,7 @@ final class LyricActivityController {
             forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
         ) { _ in
             // Said as the phone is locked, some ten seconds before it is so.
-            MainActor.assumeIsolated { Self.shared.quietUntil = Date().addingTimeInterval(15) }
+            MainActor.assumeIsolated { Self.shared.lockedAt = Date() }
         }
         _ = NotificationCenter.default.addObserver(
             forName: UIApplication.willTerminateNotification, object: nil, queue: nil

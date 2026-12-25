@@ -25,8 +25,6 @@ struct LyricActivityAttributes: ActivityAttributes {
         var ahead: [Line]
         /// The line after the last of them.
         var next: String?
-        /// The island stays open while other apps are used.
-        var stays: Bool
     }
 }
 #endif

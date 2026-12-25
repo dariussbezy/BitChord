@@ -1,6 +1,5 @@
 #if os(iOS)
 import ActivityKit
-import AppIntents
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -22,11 +21,6 @@ struct LyricLiveActivity: Widget {
                 .widgetURL(Self.page)
         } dynamicIsland: { context in
             DynamicIsland {
-                // Beside the camera, where it takes no height of its own.
-                DynamicIslandExpandedRegion(.leading) {
-                    LyricActivityPin(on: context.state.stays)
-                        .padding(.leading, 4)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
                     LyricLines(pages: context.shown.pages, size: 19)
                         .frame(height: 64)
@@ -72,7 +66,9 @@ private struct LyricDeck<Page: View>: View {
             if let first = pages.first { sheet(first) }
             if LyricGate.works {
                 ForEach(pages) { item in
-                    sheet(item).mask { LyricGate(from: item.from) }
+                    sheet(item)
+                        .mask { LyricGate(from: item.from) }
+                        .transition(.identity)
                 }
             }
         }
@@ -82,6 +78,9 @@ private struct LyricDeck<Page: View>: View {
 
     private func sheet(_ item: LyricPage) -> some View {
         page(item)
+            // Changed at once: a fade between two updates would let the line
+            // underneath through.
+            .contentTransition(.identity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.black)
     }
@@ -164,24 +163,6 @@ private struct LyricPiece: View {
                 .minimumScaleFactor(0.7)
                 .multilineTextAlignment(.center)
         }
-    }
-}
-
-/// Holds the island open over other apps, or lets it fold away.
-private struct LyricActivityPin: View {
-    let on: Bool
-
-    var body: some View {
-        Button(intent: WidgetTransportIntent(command: TransportCommand.pinLyrics.rawValue)) {
-            Image(systemName: on ? "pin.fill" : "pin")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.white.opacity(on ? 0.9 : 0.5))
-                .frame(width: 28, height: 28)
-                .background(.white.opacity(0.14), in: .circle)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(on ? "Stop Keeping Open" : "Keep Open")
     }
 }
 #endif

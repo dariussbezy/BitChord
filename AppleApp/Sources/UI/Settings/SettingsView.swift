@@ -54,7 +54,6 @@ struct SettingsView: View {
     @AppStorage("lyrics_blur") var lyricsBlur = true
     @AppStorage("player_lyric_line") var playerLyricLine = true
     @AppStorage("lyrics_live_activity") var lyricsLiveActivity = true
-    @AppStorage("lyrics_island_stays") var lyricsIslandStays = true
     @AppStorage("show_music_videos") var showMusicVideos = false
     @State var videoOverCellular = PlatformSettings.shared.getBoolean(key: "video_over_cellular", default: false)
     @State var syncedLyrics = PlatformSettings.shared.getBoolean(key: "synced_lyrics", default: true)

@@ -82,9 +82,6 @@ targets:
       - path: Resources/YouTubeSolver
         type: folder
         buildPhase: resources
-      # The sound of an alert that only opens the Dynamic Island.
-      - path: Resources/Sounds
-        buildPhase: resources
     dependencies:
       - target: BitChordWidget
         embed: true
