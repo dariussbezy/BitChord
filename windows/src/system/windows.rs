@@ -188,9 +188,16 @@ fn title_of(window: HWND) -> String {
 
 fn own_window(title: &str) -> Option<HWND> {
     let title = wide(title);
-    // SAFETY: the title outlives the call.
-    let window = unsafe { FindWindowW(None, PCWSTR(title.as_ptr())) }.ok()?;
-    (window_process(window) == std::process::id()).then_some(window)
+    let mut last = None;
+    // Others may bear the same name, a folder open in Explorer for one.
+    loop {
+        // SAFETY: the title outlives the call; the rest are questions.
+        let window = unsafe { FindWindowExW(None, last, None, PCWSTR(title.as_ptr())) }.ok()?;
+        if window_process(window) == std::process::id() && unsafe { IsWindowVisible(window) }.as_bool() {
+            return Some(window);
+        }
+        last = Some(window);
+    }
 }
 
 /// Whether the listener is looking at this app. The floating line is this
@@ -202,8 +209,9 @@ pub fn in_front() -> bool {
 }
 
 /// A title bar the colour of the page, and the window in front.
-pub fn polish_window(title: &str) {
-    let Some(window) = own_window(title) else { return };
+/// Says whether the window was there yet.
+pub fn polish_window(title: &str) -> bool {
+    let Some(window) = own_window(title) else { return false };
     let dark = BOOL::from(true);
     let color = COLORREF(0x001f_1b1b);
     // SAFETY: each value outlives its call and has the size given.
@@ -215,19 +223,45 @@ pub fn polish_window(title: &str) {
             size_of::<BOOL>() as u32,
         );
         let _ = DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, (&raw const color).cast(), size_of::<COLORREF>() as u32);
+        fit(window);
         let _ = SetForegroundWindow(window);
+    }
+    true
+}
+
+/// Brings a window that is larger than its screen back inside it.
+///
+/// # Safety
+/// `window` is a window of this process.
+unsafe fn fit(window: HWND) {
+    let mut now = RECT::default();
+    let mut screen = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let known = GetWindowRect(window, &mut now).is_ok()
+        && GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut screen).as_bool();
+    if !known || IsZoomed(window).as_bool() {
+        return;
+    }
+    let area = screen.rcWork;
+    let inside = now.left >= area.left && now.top >= area.top && now.right <= area.right && now.bottom <= area.bottom;
+    if !inside {
+        let width = (now.right - now.left).min(area.right - area.left);
+        let height = (now.bottom - now.top).min(area.bottom - area.top);
+        let left = (area.left + area.right - width) / 2;
+        let top = (area.top + area.bottom - height) / 2;
+        let _ = SetWindowPos(window, None, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
 /// Keeps the floating lyrics out of the taskbar and never takes the keyboard.
-pub fn polish_floating(title: &str) {
-    let Some(window) = own_window(title) else { return };
+pub fn polish_floating(title: &str) -> bool {
+    let Some(window) = own_window(title) else { return false };
     // SAFETY: changes the style of a window of this process.
     unsafe {
         let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
         let quiet = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
         SetWindowLongPtrW(window, GWL_EXSTYLE, (style | quiet) & !(WS_EX_APPWINDOW.0 as isize));
     }
+    true
 }
 
 /// Low on the main screen, above the taskbar.

@@ -260,8 +260,7 @@ impl App {
             let _ = w.show();
             w.window().set_minimized(false);
         });
-        // Windows has the window a moment after it is asked for.
-        Timer::single_shot(Duration::from_millis(60), || system::polish_window("BitChord"));
+        polish_soon(40, || system::polish_window("BitChord"));
         self.hurry();
     }
 
@@ -964,4 +963,14 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
 
 fn text(value: &str) -> SharedString {
     value.into()
+}
+
+/// Windows has a window a moment after it is asked for, on a slow computer a
+/// long one: tries until the window is there.
+fn polish_soon(tries: u32, polish: fn() -> bool) {
+    Timer::single_shot(Duration::from_millis(50), move || {
+        if !polish() && tries > 0 {
+            polish_soon(tries - 1, polish);
+        }
+    });
 }

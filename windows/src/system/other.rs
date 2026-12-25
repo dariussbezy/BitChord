@@ -52,8 +52,12 @@ pub fn in_front() -> bool {
     std::env::var_os("BITCHORD_AWAY").is_none()
 }
 
-pub fn polish_window(_: &str) {}
-pub fn polish_floating(_: &str) {}
+pub fn polish_window(_: &str) -> bool {
+    true
+}
+pub fn polish_floating(_: &str) -> bool {
+    true
+}
 
 pub fn floating_place() -> Option<(i32, i32)> {
     None

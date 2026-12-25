@@ -65,15 +65,7 @@ jobs:
           $used = ($app.TotalProcessorTime.TotalSeconds - $before) * 10
           "window: '$($app.MainWindowTitle)'  processor: $([math]::Round($used, 1))% of one core  memory: $([math]::Round($app.PrivateMemorySize64 / 1MB)) MB"
           if (-not $app.MainWindowTitle) { throw 'BitChord has no window' }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $shot = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
-          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
-          $shot.Save("$PWD\..\screen.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
           Stop-Process -Id $app.Id
-          '::group::Screen'
-          [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\..\screen.jpg"), 'InsertLineBreaks')
-          '::endgroup::'
       - uses: actions/upload-artifact@v4
         with:
           name: BitChord-Windows

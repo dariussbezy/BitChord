@@ -461,7 +461,7 @@ impl App {
         }
         let _ = window.show();
         *self.floating.borrow_mut() = Some(window);
-        slint::Timer::single_shot(Duration::from_millis(60), || system::polish_floating("BitChord Lyrics"));
+        super::polish_soon(40, || system::polish_floating("BitChord Lyrics"));
         let line = self.lyrics.borrow().line;
         self.push_floating_lines();
         if let (Some(window), Some(line)) = (&*self.floating.borrow(), line) {
