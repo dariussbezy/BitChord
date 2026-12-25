@@ -73,12 +73,13 @@ fn bring(model: &Model) -> Result<(), String> {
     write().map_err(|e| e.to_string())
 }
 
-/// Gets the models ready in the background. Safe to call at any time.
-pub fn prepare() {
+/// Gets the models ready in the background, then calls `done`. Safe to call at
+/// any time.
+pub fn prepare(done: impl FnOnce() + Send + 'static) {
     if STATE.compare_exchange(NONE, BUSY, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return;
     }
-    let _ = std::thread::Builder::new().name("models".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("models".into()).spawn(move || {
         crate::system::background_thread();
         let result = bring(&BEATS).and_then(|()| bring(&VOICES));
         let loaded = result.is_ok()
@@ -90,5 +91,6 @@ pub fn prepare() {
             eprintln!("automix models: {why}");
         }
         STATE.store(if loaded { READY } else { NONE }, Ordering::Release);
+        done();
     });
 }

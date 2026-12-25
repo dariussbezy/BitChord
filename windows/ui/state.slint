@@ -1,0 +1,276 @@
+export struct Card {
+    id: int,
+    title: string,
+    subtitle: string,
+    art: string,
+    round: bool,
+    explicit: bool,
+}
+
+export struct SongRow {
+    id: int,
+    song: string,
+    number: string,
+    title: string,
+    artist: string,
+    album: string,
+    length: string,
+    art: string,
+    explicit: bool,
+    liked: bool,
+    downloaded: bool,
+}
+
+export struct Tag {
+    id: int,
+    title: string,
+    color: color,
+    on: bool,
+}
+
+/// The head of an album, a playlist or an artist.
+export struct Hero {
+    title: string,
+    subtitle: string,
+    detail: string,
+    about: string,
+    art: string,
+    artist: bool,
+    can-save: bool,
+    saved: bool,
+    can-follow: bool,
+    following: bool,
+    can-play: bool,
+    downloadable: bool,
+    downloaded: bool,
+    progress: float,
+    busy: bool,
+}
+
+export enum BlockKind { title, section, cards, columns, song, grid, tags, chips, hero, text, note, stat, space, spinner }
+
+/// One row of a page. Every page is a list of these, so only what is on
+/// screen exists.
+export struct Block {
+    kind: BlockKind,
+    title: string,
+    strapline: string,
+    more: int,
+    action: string,
+    cards: [Card],
+    songs: [SongRow],
+    song: SongRow,
+    tags: [Tag],
+    hero: Hero,
+}
+
+export struct MenuItem {
+    id: int,
+    title: string,
+    icon: image,
+    danger: bool,
+    separator: bool,
+    checked: bool,
+}
+
+export struct SideItem {
+    id: string,
+    title: string,
+    art: string,
+}
+
+export global App {
+    // Pictures arrive on their own time: `art-tick` moves when one has, and
+    // everything showing one asks again.
+    in property <int> art-tick;
+    pure callback art(string, int, int) -> image;
+
+    in property <string> page;
+    in property <[Block]> blocks;
+    in property <bool> can-go-back;
+    in property <bool> loading;
+    in property <string> trouble;
+    in-out property <length> scroll;
+    in property <[SideItem]> playlists;
+    in property <bool> signed-in;
+    in property <string> account-name;
+    in property <string> account-art;
+
+    callback go(string);
+    callback back();
+    callback refresh();
+    callback open(int);
+    callback more(int);
+    callback act(string);
+    callback play-song(int);
+    callback song-menu(int, length, length);
+    callback card-menu(int, length, length);
+    callback card-play(int);
+    callback like-song(int);
+    callback pick-tag(int);
+    callback width-changed(length);
+    callback side-menu(string, length, length);
+
+    in-out property <string> search-text;
+    in property <[string]> suggestions;
+    in property <int> search-filter;
+    callback search-edited(string);
+    callback search-accepted(string);
+    callback search-filtered(int);
+
+    in-out property <bool> menu-open;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <string> menu-title;
+    in property <string> menu-subtitle;
+    in property <string> menu-art;
+    in property <[MenuItem]> menu;
+    callback menu-picked(int);
+
+    in property <string> toast;
+    in property <bool> toast-on;
+
+    in-out property <bool> ask-open;
+    in property <string> ask-title;
+    in property <string> ask-text;
+    in property <string> ask-button;
+    in property <bool> ask-input;
+    in-out property <string> ask-value;
+    callback ask-done(bool);
+
+    callback key(string);
+}
+
+export struct QueueRow {
+    index: int,
+    /// A heading instead of a song.
+    heading: string,
+    title: string,
+    artist: string,
+    art: string,
+    explicit: bool,
+    past: bool,
+    here: bool,
+}
+
+export struct LyricWord {
+    text: string,
+    start: float,
+    end: float,
+}
+
+export struct LyricLine {
+    text: string,
+    words: [LyricWord],
+    start: float,
+    end: float,
+    gap: bool,
+    right: bool,
+    backing: string,
+    backing-start: float,
+}
+
+export enum Side { none, lyrics, queue }
+
+export global Play {
+    in property <bool> has-song;
+    in property <string> song;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> art;
+    in property <bool> explicit;
+    in property <bool> playing;
+    in property <bool> loading;
+    in property <bool> liked;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <bool> autoplay;
+    in property <float> position;
+    in property <float> length;
+    in property <string> elapsed;
+    in property <string> remaining;
+    in property <float> mix-from;
+    in property <float> mix-to;
+    in property <bool> mixing;
+    in property <float> volume;
+    in property <string> context;
+    in property <string> sleep;
+    // Two pictures take turns, so one always fades into the other.
+    in property <image> backdrop-a;
+    in property <image> backdrop-b;
+    in property <bool> backdrop-turn;
+
+    in-out property <bool> open;
+    in-out property <Side> side: Side.lyrics;
+
+    in property <[QueueRow]> queue;
+    in property <bool> sorting;
+
+    in property <[LyricLine]> lyrics;
+    in property <bool> lyrics-loading;
+    in property <bool> lyrics-synced;
+    in property <int> line: -1;
+    in property <int> looped: -1;
+    /// The song's clock in milliseconds; moves only while a line is watched.
+    in property <float> clock;
+    in property <length> lyrics-size: 34px;
+    /// Moves when the lyrics should come back to the line being sung.
+    in-out property <int> recenter;
+
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-like();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-autoplay();
+    callback song-menu(length, length);
+    callback queue-play(int);
+    callback queue-remove(int);
+    callback queue-move(int, int);
+    callback queue-menu(int, length, length);
+    callback queue-clear();
+    callback queue-sort();
+    callback line-tapped(int);
+    callback line-held(int);
+    callback open-artist();
+    callback open-album();
+    callback opened(bool);
+    callback side-changed();
+}
+
+export struct Band { name: string, value: float }
+
+export global Prefs {
+    in property <bool> automix;
+    in property <int> crossfade;
+    in property <bool> autoplay;
+    in property <bool> normalize;
+    in property <bool> saver;
+    in property <bool> game-mode;
+    in property <bool> close-to-tray;
+    in property <bool> start-with-windows;
+    in property <bool> usb-dac;
+    in property <bool> floating;
+    in property <bool> skip-silence;
+    in property <float> speed: 1;
+    in property <int> lyrics-size;
+    in property <bool> eq-on;
+    in property <string> eq-preset;
+    in property <[string]> eq-presets;
+    in property <[Band]> eq;
+    in property <float> balance;
+    in property <string> cache;
+    in property <string> version;
+    in property <[string]> folders;
+    in property <string> models;
+
+    callback flip(string, bool);
+    callback number(string, float);
+    callback band(int, float);
+    callback preset(string);
+    callback act(string);
+}

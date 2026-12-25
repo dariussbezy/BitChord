@@ -1,0 +1,214 @@
+import { Theme, Icon, IconButton, Slider, Pill, Toggle } from "theme.slint";
+import { App, Prefs } from "state.slint";
+import { ScrollView } from "std-widgets.slint";
+
+component Group inherits VerticalLayout {
+    in property <string> title;
+    spacing: 8px;
+    Text { text: root.title; font-size: 13px; font-weight: 600; color: Theme.soft; }
+    Rectangle {
+        border-radius: 12px;
+        background: #26262b;
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            @children
+        }
+    }
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> last;
+    padding-top: 11px;
+    padding-bottom: 11px;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text { text: root.title; font-size: 14px; color: Theme.text; overflow: elide; }
+        if root.note != "": Text { text: root.note; font-size: 12px; color: Theme.faint; wrap: word-wrap; }
+    }
+    @children
+}
+
+component Line inherits Rectangle { height: 1px; background: Theme.line; }
+
+component Switch inherits Row {
+    in property <bool> on;
+    in property <string> key;
+    VerticalLayout { alignment: center; Toggle { on: root.on; flipped(v) => { Prefs.flip(root.key, v); } } }
+}
+
+component Range inherits Row {
+    in property <float> value;
+    in property <float> from;
+    in property <float> to;
+    in property <float> step: 1;
+    in property <string> shown;
+    in property <string> key;
+    VerticalLayout { alignment: center; Slider {
+        width: 190px;
+        value: root.value;
+        from: root.from;
+        to: root.to;
+        changed-to(v) => { Prefs.number(root.key, round(v / root.step) * root.step); }
+    } }
+    Text { width: 62px; text: root.shown; font-size: 13px; color: Theme.soft; horizontal-alignment: right; vertical-alignment: center; }
+}
+
+component BandView {
+    in property <string> name;
+    in property <float> value;
+    callback moved-to(float);
+    Text { y: 0; width: 100%; height: 16px; horizontal-alignment: center; text: (root.value > 0 ? "+" : "") + round(root.value * 10) / 10; font-size: 11px; color: Theme.faint; }
+    line := Rectangle {
+        y: 22px;
+        width: 4px;
+        height: root.height - 46px;
+        border-radius: 2px;
+        background: #ffffff24;
+        Rectangle {
+            property <length> knob: parent.height * (1 - (root.value + 12) / 24);
+            y: min(self.knob, parent.height / 2);
+            height: abs(self.knob - parent.height / 2);
+            background: Theme.accent;
+        }
+        Rectangle {
+            x: -7px;
+            y: parent.height * (1 - (root.value + 12) / 24) - 9px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: white;
+            drop-shadow-blur: 5px;
+            drop-shadow-color: #00000060;
+        }
+    }
+    touch := TouchArea {
+        y: line.y;
+        height: line.height;
+        mouse-cursor: pointer;
+        function set() { root.moved-to(max(-12, min(12, round((12 - self.mouse-y / self.height * 24) * 2) / 2))); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.set(); } }
+        moved => { self.set(); }
+        double-clicked => { root.moved-to(0); }
+    }
+    Text { y: root.height - 18px; width: 100%; horizontal-alignment: center; text: root.name; font-size: 11px; color: Theme.soft; }
+}
+
+export component SettingsPage inherits ScrollView {
+    VerticalLayout {
+        padding: 30px;
+        padding-top: 18px;
+        padding-bottom: 120px;
+        spacing: 26px;
+        alignment: start;
+        Text { text: "Settings"; font-size: 32px; font-weight: 800; color: Theme.text; }
+
+        Group {
+            title: "Account";
+            Row {
+                title: App.signed-in ? App.account-name : "YouTube Music";
+                note: App.signed-in ? "Signed in" : "Sign in to see your library, playlists and recommendations";
+                VerticalLayout { alignment: center; Pill { text: App.signed-in ? "Sign Out" : "Sign In"; primary: !App.signed-in; clicked => { Prefs.act(App.signed-in ? "sign-out" : "sign-in"); } } }
+            }
+        }
+
+        Group {
+            title: "Playback";
+            Switch { title: "Automix"; note: Prefs.models; key: "automix"; on: Prefs.automix; }
+            Line { }
+            if !Prefs.automix: Range { title: "Crossfade"; key: "crossfade"; from: 0; to: 12; value: Prefs.crossfade; shown: Prefs.crossfade == 0 ? "Off" : Prefs.crossfade + " s"; }
+            if !Prefs.automix: Line { }
+            Switch { title: "Autoplay"; note: "Keeps the music going with similar songs"; key: "autoplay"; on: Prefs.autoplay; }
+            Line { }
+            Switch { title: "Even Volume"; note: "Plays every song about as loud"; key: "normalize"; on: Prefs.normalize; }
+            Line { }
+            Switch { title: "Skip Silence"; key: "skip-silence"; on: Prefs.skip-silence; }
+            Line { }
+            Range { title: "Speed"; key: "speed"; from: 0.5; to: 2; step: 0.05; value: Prefs.speed; shown: round(Prefs.speed * 100) / 100 + "×"; }
+            Line { }
+            Switch { title: "Data Saver"; note: "Smaller downloads, lower quality"; key: "saver"; on: Prefs.saver; }
+        }
+
+        Group {
+            title: "Equalizer";
+            Switch { title: "Equalizer"; key: "eq"; on: Prefs.eq-on; }
+            if Prefs.eq-on: Line { }
+            if Prefs.eq-on: VerticalLayout {
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 14px;
+                HorizontalLayout {
+                    height: 190px;
+                    for band[i] in Prefs.eq: BandView { name: band.name; value: band.value; moved-to(v) => { Prefs.band(i, v); } }
+                }
+                FlexboxLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for name in Prefs.eq-presets: Pill { text: name; on: Prefs.eq-preset == name; clicked => { Prefs.preset(name); } }
+                }
+                Range { title: "Balance"; key: "balance"; from: -1; to: 1; step: 0.05; value: Prefs.balance; shown: Prefs.balance == 0 ? "Center" : Prefs.balance < 0 ? "L " + round(-Prefs.balance * 100) : "R " + round(Prefs.balance * 100); }
+            }
+        }
+
+        Group {
+            title: "While Gaming";
+            Switch { title: "Stay Out of the Way"; note: "With a full-screen game open, BitChord barely draws and leaves heavy work for later"; key: "game-mode"; on: Prefs.game-mode; }
+        }
+
+        Group {
+            title: "Lyrics";
+            Switch { title: "Floating Lyrics"; note: "The line being sung, over other apps, while BitChord is out of sight"; key: "floating"; on: Prefs.floating; }
+            Line { }
+            Range { title: "Text Size"; key: "lyrics-size"; from: 22; to: 52; step: 2; value: Prefs.lyrics-size; shown: Prefs.lyrics-size; }
+        }
+
+        Group {
+            title: "Output";
+            Row {
+                title: "Sound Device";
+                note: "Windows chooses where each app plays";
+                VerticalLayout { alignment: center; Pill { text: "Open Sound Settings"; clicked => { Prefs.act("sound"); } } }
+            }
+            Line { }
+            Switch { title: "Prefer a USB DAC"; key: "usb-dac"; on: Prefs.usb-dac; }
+        }
+
+        Group {
+            title: "Music on This PC";
+            for folder[i] in Prefs.folders: VerticalLayout {
+                Row { title: folder; VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/trash.svg"); size: 15px; tint: Theme.soft; hint: "Remove"; clicked => { Prefs.act("remove-folder:" + i); } } } }
+                Line { }
+            }
+            Row {
+                title: "Folders";
+                note: "Songs in these folders appear under This PC";
+                VerticalLayout { alignment: center; Pill { text: "Add Folder"; clicked => { Prefs.act("add-folder"); } } }
+            }
+        }
+
+        Group {
+            title: "App";
+            Switch { title: "Keep Playing When Closed"; note: "Closing the window leaves BitChord in the tray"; key: "close-to-tray"; on: Prefs.close-to-tray; }
+            Line { }
+            Switch { title: "Start with Windows"; key: "start-with-windows"; on: Prefs.start-with-windows; }
+            Line { }
+            Row {
+                title: "Kept Songs and Pictures";
+                note: Prefs.cache;
+                VerticalLayout { alignment: center; Pill { text: "Clear"; clicked => { Prefs.act("clear-cache"); } } }
+            }
+            Line { }
+            Row {
+                title: "Listening History";
+                note: "Kept on this PC only, for your statistics";
+                VerticalLayout { alignment: center; Pill { text: "Clear"; clicked => { Prefs.act("clear-history"); } } }
+            }
+        }
+        Text { text: Prefs.version; font-size: 12px; color: Theme.faint; horizontal-alignment: center; }
+    }
+}

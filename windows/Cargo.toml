@@ -16,7 +16,7 @@ path = "src/main.rs"
 [workspace]
 
 [dependencies]
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "system-tray"] }
 
 native-core = { path = "../native-core" }
 ureq = { version = "3", default-features = false, features = ["native-tls", "gzip", "socks-proxy"] }
@@ -26,6 +26,7 @@ sha1 = "0.11"
 sha2 = "0.11"
 base64 = "0.22"
 regex = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

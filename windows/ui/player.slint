@@ -1,0 +1,529 @@
+import { Theme, Icon, IconButton, Slider, Glass, Pill, Explicit, Spinner } from "theme.slint";
+import { App, Play, Side, LyricLine, QueueRow } from "state.slint";
+import { Art } from "parts.slint";
+
+/// The bar under every page.
+export component MiniPlayer {
+    height: 66px;
+    Glass {
+        border-radius: self.height / 2;
+        tone: #303038c8;
+        drop-shadow-blur: 26px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000080;
+    }
+    TouchArea {
+        enabled: Play.has-song;
+        mouse-cursor: Play.has-song ? pointer : default;
+        clicked => { Play.open = true; Play.opened(true); }
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 2px;
+            horizontal-stretch: 0;
+            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/shuffle.svg"); size: 15px; box: 32px; tint: Play.shuffle ? Theme.accent.brighter(25%) : Theme.soft; hint: "Shuffle"; clicked => { Play.toggle-shuffle(); } } }
+            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/previous.svg"); size: 20px; enabled: Play.has-song; hint: "Previous"; clicked => { Play.previous(); } } }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    IconButton {
+                        box: 42px;
+                        icon: Play.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                        size: 25px;
+                        enabled: Play.has-song;
+                        hint: Play.playing ? "Pause" : "Play";
+                        visible: !Play.loading;
+                        clicked => { Play.toggle(); }
+                    }
+                    if Play.loading: Spinner { }
+                }
+            }
+            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/next.svg"); size: 20px; enabled: Play.has-song; hint: "Next"; clicked => { Play.next(); } } }
+            VerticalLayout { alignment: center; IconButton { icon: Play.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg"); size: 15px; box: 32px; tint: Play.repeat > 0 ? Theme.accent.brighter(25%) : Theme.soft; hint: "Repeat"; clicked => { Play.cycle-repeat(); } } }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 160px;
+            spacing: 11px;
+            VerticalLayout { alignment: center; Art { width: 44px; height: 44px; url: Play.art; px: 96; radius: 7px; } }
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    Text { text: Play.has-song ? Play.title : "Nothing playing"; font-size: 13px; font-weight: 600; color: Play.has-song ? Theme.text : Theme.faint; overflow: elide; }
+                    if Play.explicit: VerticalLayout { alignment: center; Explicit { } }
+                }
+                if Play.has-song: Text { text: Play.artist; font-size: 12px; color: Theme.soft; overflow: elide; }
+                if Play.has-song: Slider {
+                    height: 14px;
+                    value: Play.position;
+                    to: max(1, Play.length);
+                    commit-late: true;
+                    mark-from: Play.mix-from;
+                    mark-to: Play.mix-to;
+                    changed-to(v) => { Play.seek(v); }
+                }
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 2px;
+            VerticalLayout { alignment: center; IconButton { icon: Play.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg"); size: 17px; tint: Play.liked ? Theme.accent : Theme.soft; enabled: Play.has-song; hint: "Like"; clicked => { Play.toggle-like(); } } }
+            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/dots.svg"); size: 19px; tint: Theme.soft; enabled: Play.has-song; hint: "More"; clicked => { Play.song-menu(self.absolute-position.x, self.absolute-position.y); } } }
+            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/lyrics.svg"); size: 17px; tint: Theme.soft; enabled: Play.has-song; hint: "Lyrics"; clicked => { Play.side = Side.lyrics; Play.open = true; Play.opened(true); } } }
+            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/queue.svg"); size: 17px; tint: Theme.soft; enabled: Play.has-song; hint: "Queue"; clicked => { Play.side = Side.queue; Play.open = true; Play.opened(true); } } }
+            VerticalLayout { alignment: center; Rectangle { width: 24px; Icon { source: Play.volume == 0 ? @image-url("icons/mute.svg") : Play.volume < 0.5 ? @image-url("icons/volume-low.svg") : @image-url("icons/volume.svg"); size: 16px; tint: Theme.soft; } } }
+            VerticalLayout { alignment: center; Slider { width: 92px; value: Play.volume; changed-to(v) => { Play.set-volume(v); } } }
+        }
+    }
+}
+
+/// Three dots that breathe while nobody sings and fill as the pause runs out.
+component Dots {
+    in property <float> done;
+    in property <bool> active;
+    height: 22px;
+    for i in 3: Rectangle {
+        property <float> lit: max(0, min(1, root.done * 3 - i));
+        x: i * 22px;
+        width: 13px;
+        height: 13px;
+        border-radius: 6.5px;
+        background: white;
+        opacity: root.active ? 0.28 + 0.72 * lit : 0.22;
+        // One breath every two and a half seconds, taken from the song's own
+        // clock so it rests when the song does.
+        transform-scale-x: root.active ? 1 + 0.13 * sin(Play.clock * 0.144deg) : 1;
+        transform-scale-y: root.active ? 1 + 0.13 * sin(Play.clock * 0.144deg) : 1;
+    }
+}
+
+component WordView {
+    in property <string> word;
+    in property <float> start;
+    in property <float> end;
+    in property <bool> active;
+    in property <bool> past;
+    in property <length> size;
+    property <float> sung: !active ? 0 : max(0, min(1, (Play.clock - start) / max(1, end - start)));
+    width: dim.preferred-width;
+    height: dim.preferred-height;
+    dim := Text {
+        x: 0;
+        // A sung word lifts a little, as if carried.
+        y: root.active ? -2px * root.sung : 0px;
+        text: root.word;
+        font-size: root.size;
+        font-weight: 800;
+        color: root.active ? #ffffff52 : #ffffff;
+    }
+    if root.active && root.sung > 0: Rectangle {
+        x: 0;
+        y: dim.y;
+        width: root.sung >= 1 ? dim.width + 2px : dim.width * root.sung;
+        height: root.height;
+        clip: true;
+        Text {
+            x: 0;
+            y: 0;
+            text: root.word;
+            font-size: root.size;
+            font-weight: 800;
+            color: white;
+        }
+    }
+}
+
+component LineView {
+    in property <LyricLine> line;
+    in property <int> index;
+    in property <length> size;
+    property <int> away: index - Play.line;
+    property <bool> active: away == 0;
+    callback here(length, length);
+    height: body.preferred-height + 26px;
+
+    Rectangle {
+        border-radius: 12px;
+        background: touch.has-hover && Play.lyrics-synced ? #ffffff14 : transparent;
+        animate background { duration: 180ms; }
+    }
+    if Play.looped == index: Rectangle {
+        border-radius: 12px;
+        border-width: 1.5px;
+        border-color: #ffffff60;
+        Icon { x: parent.width - 30px; y: 10px; source: @image-url("icons/loop.svg"); size: 15px; tint: Theme.soft; }
+    }
+    touch := TouchArea {
+        enabled: Play.lyrics-synced;
+        mouse-cursor: pointer;
+        property <bool> held;
+        hold := Timer {
+            interval: 480ms;
+            running: touch.pressed && !touch.held;
+            triggered => { touch.held = true; Play.line-held(root.index); }
+        }
+        clicked => { if (!self.held) { Play.line-tapped(root.index); } self.held = false; }
+        pointer-event(e) => { if (e.kind == PointerEventKind.cancel) { self.held = false; } }
+    }
+    body := VerticalLayout {
+        x: 16px;
+        y: 13px;
+        width: root.width - 32px;
+        height: self.preferred-height;
+        spacing: 6px;
+        opacity: !Play.lyrics-synced || root.active ? 1 : touch.has-hover ? 0.62 : root.away < 0 ? 0.30 : root.away == 1 ? 0.30 : root.away == 2 ? 0.24 : 0.19;
+        animate opacity { duration: 420ms; easing: ease-out; }
+        if root.line.gap: Dots {
+            active: root.active;
+            done: root.active ? (Play.clock - root.line.start) / max(1, root.line.end - root.line.start) : 0;
+        }
+        if !root.line.gap && root.line.words.length > 0: FlexboxLayout {
+            alignment: root.line.right ? end : start;
+            spacing-horizontal: root.size * 0.24;
+            spacing-vertical: root.size * 0.12;
+            for word in root.line.words: WordView {
+                word: word.text;
+                start: word.start;
+                end: word.end;
+                active: root.active;
+                size: root.size;
+            }
+        }
+        if !root.line.gap && root.line.words.length == 0: Text {
+            text: root.line.text;
+            font-size: root.size;
+            font-weight: 800;
+            color: white;
+            wrap: word-wrap;
+            line-height-factor: 1.05;
+            horizontal-alignment: root.line.right ? right : left;
+        }
+        if root.line.backing != "": Text {
+            text: root.line.backing;
+            font-size: root.size * 0.62;
+            font-weight: 700;
+            color: root.active && Play.clock < root.line.backing-start ? #ffffff66 : #ffffffb8;
+            wrap: word-wrap;
+            horizontal-alignment: root.line.right ? right : left;
+        }
+    }
+    init => { if (root.active) { root.here(root.y, root.height); } }
+    changed active => { if (root.active) { root.here(root.y, root.height); } }
+    changed height => { if (root.active) { root.here(root.y, root.height); } }
+}
+
+component LyricsView {
+    property <length> target;
+    property <bool> browsing;
+    property <int> recenter: Play.recenter;
+    changed recenter => { browsing = false; flick.content-y = target; }
+
+    if Play.lyrics-loading: Spinner { }
+    if !Play.lyrics-loading && Play.lyrics.length == 0: VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text { text: "No lyrics for this song"; font-size: 20px; font-weight: 700; color: Theme.soft; horizontal-alignment: center; }
+    }
+    // Sized from outside only; the lines inside must not size the pane.
+    preferred-width: 0px;
+    preferred-height: 0px;
+    min-width: 0px;
+    min-height: 0px;
+    flick := Flickable {
+        width: root.width;
+        height: root.height;
+        content-width: root.width;
+        content-height: lines.preferred-height;
+        animate content-y { duration: root.browsing ? 0ms : 620ms; easing: spring; }
+        flicked => { root.browsing = true; back.running = false; back.running = true; }
+        lines := VerticalLayout {
+            width: root.width;
+            padding-top: root.height * 0.34;
+            padding-bottom: root.height * 0.6;
+            for line[i] in Play.lyrics: LineView {
+                line: line;
+                index: i;
+                size: Play.lyrics-synced ? Play.lyrics-size : Play.lyrics-size * 0.7;
+                here(at, tall) => {
+                    root.target = max(root.height - flick.content-height, min(0px, root.height * 0.34 - at));
+                    if (!root.browsing) { flick.content-y = root.target; }
+                }
+            }
+        }
+    }
+    // Reading ahead is left alone for a while, then the song leads again.
+    back := Timer {
+        interval: 4s;
+        running: false;
+        triggered => { self.running = false; root.browsing = false; if (Play.lyrics-synced && Play.playing) { flick.content-y = root.target; } }
+    }
+}
+
+component QueueView {
+    HorizontalLayout {
+        y: 0;
+        height: 48px;
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 8px;
+        Text { text: "Queue"; font-size: 22px; font-weight: 800; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/infinity.svg"); on: Play.autoplay; tint: Play.autoplay ? Theme.text : Theme.soft; hint: "Autoplay"; clicked => { Play.toggle-autoplay(); } } }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                IconButton { icon: @image-url("icons/mix.svg"); tint: Theme.soft; hint: "Sort for mixing"; visible: !Play.sorting; clicked => { Play.queue-sort(); } }
+                if Play.sorting: Spinner { }
+            }
+        }
+        VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/trash.svg"); tint: Theme.soft; hint: "Clear"; clicked => { Play.queue-clear(); } } }
+    }
+    property <int> carried: -1;
+    property <int> over: -1;
+    flick := Flickable {
+        y: 52px;
+        height: parent.height - 52px;
+        content-width: self.width;
+        content-height: Play.queue.length * 58px + 40px;
+        interactive: root.carried < 0;
+        for row[i] in Play.queue: Rectangle {
+            x: 0;
+            y: i * 58px + (root.carried == i ? grip.dy : root.carried >= 0 && i > root.carried && i <= root.over ? -58px : root.carried >= 0 && i < root.carried && i >= root.over ? 58px : 0px);
+            width: flick.width;
+            height: 58px;
+            z: root.carried == i ? 1 : 0;
+            animate y { duration: root.carried >= 0 && root.carried != i ? 220ms : 0ms; easing: spring; }
+            visible: self.y + self.height > -flick.content-y && self.y < -flick.content-y + flick.height;
+            if row.heading != "": Text {
+                x: 14px;
+                y: 24px;
+                width: parent.width - 28px;
+                text: row.heading;
+                font-size: 14px;
+                font-weight: 700;
+                color: Theme.soft;
+                overflow: elide;
+            }
+            if row.heading == "": Rectangle {
+                x: 4px;
+                y: 2px;
+                width: parent.width - 8px;
+                height: 54px;
+                border-radius: 10px;
+                background: root.carried == i ? #ffffff30 : touch.has-hover ? #ffffff16 : transparent;
+            }
+            touch := TouchArea {
+                enabled: row.heading == "";
+                mouse-cursor: pointer;
+                clicked => { Play.queue-play(row.index); }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                        Play.queue-menu(row.index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
+            if row.heading == "": HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 10px;
+                spacing: 12px;
+                opacity: row.past ? 0.5 : 1;
+                VerticalLayout { alignment: center; Art { width: 42px; height: 42px; url: row.art; px: 96; radius: 6px; } }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 6px;
+                        Text { text: row.title; font-size: 14px; font-weight: 500; color: Theme.text; overflow: elide; }
+                        if row.explicit: VerticalLayout { alignment: center; Explicit { } }
+                    }
+                    Text { text: row.artist; font-size: 12px; color: Theme.soft; overflow: elide; }
+                }
+                if !row.past && !row.here: VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/minus.svg"); size: 14px; box: 28px; tint: Theme.faint; hint: "Remove"; clicked => { Play.queue-remove(row.index); } } }
+                if !row.past && !row.here: Rectangle { width: 28px; }
+            }
+            grip := TouchArea {
+                x: parent.width - 40px;
+                width: 34px;
+                enabled: row.heading == "" && !row.past && !row.here;
+                mouse-cursor: grab;
+                property <length> dy;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { self.dy = 0px; root.over = i; root.carried = i; }
+                    if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                        if (root.carried == i && root.over != i && root.over >= 0 && Play.queue[root.over].heading == "" && !Play.queue[root.over].past && !Play.queue[root.over].here) {
+                            Play.queue-move(row.index, Play.queue[root.over].index);
+                        }
+                        root.carried = -1;
+                        root.over = -1;
+                        self.dy = 0px;
+                    }
+                }
+                moved => {
+                    // The row moves under the pointer, so the distance adds up.
+                    self.dy += self.mouse-y - self.pressed-y;
+                    root.over = max(0, min(Play.queue.length - 1, round((i * 58px + self.dy) / 58px)));
+                }
+                if row.heading == "" && !row.past && !row.here: Icon { source: @image-url("icons/drag.svg"); size: 16px; tint: Theme.faint; }
+            }
+        }
+    }
+}
+
+/// The whole window given to the song.
+export component FullPlayer {
+    property <bool> wide: root.width > 820px;
+    property <bool> shows-side: Play.side != Side.none;
+    property <length> left: wide && shows-side ? root.width * 0.46 : root.width;
+    property <length> cover: max(180px, min(root.height - 330px, min(left - 110px, 540px)));
+
+    Rectangle { background: #17171b; }
+    Image { width: 100%; height: 100%; source: Play.backdrop-a; image-fit: ImageFit.cover; }
+    Image { width: 100%; height: 100%; source: Play.backdrop-b; image-fit: ImageFit.cover; opacity: Play.backdrop-turn ? 1 : 0; animate opacity { duration: 900ms; easing: ease-in-out; } }
+    Rectangle { background: #00000042; }
+    // Keeps clicks from falling through to the page.
+    TouchArea { }
+
+    if wide || !shows-side: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.left;
+        height: root.height;
+        animate width { duration: 460ms; easing: spring; }
+        VerticalLayout {
+            width: root.cover;
+            alignment: center;
+            spacing: 0px;
+            Rectangle {
+                width: root.cover;
+                height: root.cover;
+                Rectangle {
+                    border-radius: 14px;
+                    background: #2a2a30;
+                    drop-shadow-blur: 60px;
+                    drop-shadow-offset-y: 22px;
+                    drop-shadow-color: #00000088;
+                    transform-scale-x: Play.playing ? 1 : 0.86;
+                    transform-scale-y: Play.playing ? 1 : 0.86;
+                    animate transform-scale-x, transform-scale-y { duration: 560ms; easing: spring(0.25); }
+                    Art { url: Play.art; px: 1000; radius: 14px; }
+                }
+            }
+            Rectangle { height: 26px; }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 7px;
+                        Text {
+                            text: Play.title;
+                            font-size: 20px;
+                            font-weight: 700;
+                            color: white;
+                            overflow: elide;
+                            TouchArea { mouse-cursor: pointer; clicked => { Play.open-album(); } }
+                        }
+                        if Play.explicit: VerticalLayout { alignment: center; Explicit { } }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Text {
+                            text: Play.artist;
+                            font-size: 17px;
+                            color: #ffffffa8;
+                            overflow: elide;
+                            TouchArea { mouse-cursor: pointer; clicked => { Play.open-artist(); } }
+                        }
+                    }
+                }
+                VerticalLayout { alignment: center; IconButton { icon: Play.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg"); on: true; box: 34px; size: 17px; hint: "Like"; clicked => { Play.toggle-like(); } } }
+                VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/dots.svg"); on: true; box: 34px; hint: "More"; clicked => { Play.song-menu(self.absolute-position.x, self.absolute-position.y + 38px); } } }
+            }
+            Rectangle { height: 12px; }
+            Slider {
+                value: Play.position;
+                to: max(1, Play.length);
+                commit-late: true;
+                mark-from: Play.mix-from;
+                mark-to: Play.mix-to;
+                changed-to(v) => { Play.seek(v); }
+            }
+            HorizontalLayout {
+                Text { text: Play.elapsed; font-size: 11px; font-weight: 500; color: #ffffff80; horizontal-stretch: 1; }
+                Text { text: Play.mixing ? "Mixing" : Play.sleep; font-size: 11px; font-weight: 600; color: #ffffffa8; horizontal-alignment: center; horizontal-stretch: 1; }
+                Text { text: Play.remaining; font-size: 11px; font-weight: 500; color: #ffffff80; horizontal-alignment: right; horizontal-stretch: 1; }
+            }
+            Rectangle { height: 10px; }
+            HorizontalLayout {
+                alignment: space-between;
+                VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/shuffle.svg"); size: 18px; box: 40px; tint: Play.shuffle ? white : #ffffff70; on: Play.shuffle; hint: "Shuffle"; clicked => { Play.toggle-shuffle(); } } }
+                VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/previous.svg"); size: 34px; box: 58px; hint: "Previous"; clicked => { Play.previous(); } } }
+                Rectangle {
+                    width: 72px;
+                    height: 72px;
+                    IconButton {
+                        box: 72px;
+                        size: 46px;
+                        icon: Play.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                        hint: Play.playing ? "Pause" : "Play";
+                        visible: !Play.loading;
+                        clicked => { Play.toggle(); }
+                    }
+                    if Play.loading: Spinner { width: 34px; height: 34px; }
+                }
+                VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/next.svg"); size: 34px; box: 58px; hint: "Next"; clicked => { Play.next(); } } }
+                VerticalLayout { alignment: center; IconButton { icon: Play.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg"); size: 18px; box: 40px; tint: Play.repeat > 0 ? white : #ffffff70; on: Play.repeat > 0; hint: "Repeat"; clicked => { Play.cycle-repeat(); } } }
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Icon { source: @image-url("icons/volume-low.svg"); size: 14px; tint: #ffffff80; } }
+                Slider { value: Play.volume; changed-to(v) => { Play.set-volume(v); } }
+                VerticalLayout { alignment: center; Icon { source: @image-url("icons/volume.svg"); size: 15px; tint: #ffffff80; } }
+            }
+        }
+    }
+    if shows-side: Rectangle {
+        x: root.wide ? root.left : 20px;
+        y: root.wide ? 0px : 56px;
+        width: root.wide ? root.width - root.left - 36px : root.width - 40px;
+        height: root.height - self.y - (root.wide ? 0px : 90px);
+        if Play.side == Side.lyrics: LyricsView { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Play.side == Side.queue: QueueView { x: 0; y: root.wide ? 60px : 0px; width: parent.width; height: parent.height - self.y - 20px; }
+    }
+
+    IconButton { x: 18px; y: 16px; icon: @image-url("icons/down.svg"); on: true; box: 38px; hint: "Close"; clicked => { Play.open = false; Play.opened(false); } }
+    HorizontalLayout {
+        x: root.width - self.preferred-width - 18px;
+        y: 16px;
+        width: self.preferred-width;
+        height: 38px;
+        spacing: 8px;
+        IconButton { icon: @image-url("icons/lyrics.svg"); on: Play.side == Side.lyrics; box: 38px; tint: Play.side == Side.lyrics ? white : #ffffff90; hint: "Lyrics"; clicked => { Play.side = Play.side == Side.lyrics ? Side.none : Side.lyrics; Play.side-changed(); } }
+        IconButton { icon: @image-url("icons/queue.svg"); on: Play.side == Side.queue; box: 38px; tint: Play.side == Side.queue ? white : #ffffff90; hint: "Queue"; clicked => { Play.side = Play.side == Side.queue ? Side.none : Side.queue; Play.side-changed(); } }
+    }
+    if !wide && shows-side: HorizontalLayout {
+        y: root.height - 84px;
+        height: 72px;
+        alignment: center;
+        spacing: 24px;
+        IconButton { icon: @image-url("icons/previous.svg"); size: 28px; box: 56px; clicked => { Play.previous(); } }
+        IconButton { icon: Play.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); size: 38px; box: 64px; clicked => { Play.toggle(); } }
+        IconButton { icon: @image-url("icons/next.svg"); size: 28px; box: 56px; clicked => { Play.next(); } }
+    }
+}

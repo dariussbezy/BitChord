@@ -1,0 +1,58 @@
+import { Theme, Icon, IconButton } from "theme.slint";
+import { Play } from "state.slint";
+
+/// The line being sung, over other windows. Redrawn only when it changes.
+export component FloatingLyrics inherits Window {
+    in property <[string]> lines;
+    in property <int> current;
+    callback closed();
+    callback moved();
+    title: "BitChord Lyrics";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 620px;
+    height: 104px;
+    default-font-family: "Inter";
+
+    pane := Rectangle {
+        border-radius: 24px;
+        background: #18181ddd;
+        border-width: 1px;
+        border-color: #ffffff22;
+        clip: true;
+        // The lines roll up together, so the next one is seen becoming this one.
+        for line[i] in root.lines: Rectangle {
+            property <int> away: i - root.current;
+            x: 28px;
+            y: self.away < 0 ? -40px : self.away == 0 ? 18px : self.away == 1 ? 58px : 100px;
+            width: parent.width - 56px;
+            height: 34px;
+            visible: self.y > -38px && self.y < 98px;
+            opacity: self.away == 0 ? 1 : self.away == 1 ? 0.42 : 0;
+            transform-scale-x: self.away == 0 ? 1 : 0.68;
+            transform-scale-y: self.away == 0 ? 1 : 0.68;
+            animate y, transform-scale-x, transform-scale-y { duration: 480ms; easing: spring; }
+            animate opacity { duration: 260ms; }
+            Text {
+                text: line;
+                font-size: 23px;
+                font-weight: 800;
+                color: white;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    WindowMoveArea { over := TouchArea { } }
+    if over.has-hover || close.has-hover: Rectangle {
+        x: parent.width - 34px;
+        y: 8px;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: #ffffff26;
+        Icon { source: @image-url("icons/close.svg"); size: 12px; }
+    }
+    close := TouchArea { x: parent.width - 34px; y: 8px; width: 26px; height: 26px; mouse-cursor: pointer; clicked => { root.closed(); } }
+}

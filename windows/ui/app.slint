@@ -1,11 +1,389 @@
-export component App inherits Window {
-    preferred-width: 1280px; preferred-height: 800px; background: #101014;
-    in property <float> sung: 0.45;
-    VerticalLayout { alignment: center; padding: 60px;
-        Rectangle { height: 60px;
-            dim := Text { x: 0; text: "Every word lights up"; font-size: 44px; font-weight: 800; color: #ffffff50; }
-            Rectangle { x: 0; width: dim.width * root.sung; height: parent.height; clip: true;
-                Text { x: 0; text: dim.text; font-size: 44px; font-weight: 800; color: white; } }
+import { Theme, Icon, IconButton, Glass, Pill, Spinner } from "theme.slint";
+import { App, Play, Prefs, Block, BlockKind, MenuItem, SideItem, Side } from "state.slint";
+import { Art, BlockView } from "parts.slint";
+import { MiniPlayer, FullPlayer } from "player.slint";
+import { SettingsPage } from "settings.slint";
+import { FloatingLyrics } from "floating.slint";
+import { ListView } from "std-widgets.slint";
+import "fonts/InterVariable.ttf";
+
+export { App, Play, Prefs, FloatingLyrics }
+
+component SideRow {
+    in property <string> page;
+    in property <string> title;
+    in property <image> icon;
+    in property <string> art;
+    in property <bool> has-art;
+    property <bool> here: App.page == page;
+    height: 36px;
+    accessible-role: tab;
+    accessible-label: title;
+    accessible-action-default => { App.go(root.page); }
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        border-radius: 9px;
+        background: root.here ? #ffffff1e : touch.has-hover ? #ffffff0e : transparent;
+        animate background { duration: 140ms; }
+    }
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 18px;
+        spacing: 11px;
+        if !root.has-art: VerticalLayout { alignment: center; Icon { source: root.icon; size: 17px; tint: Theme.accent.brighter(18%); } }
+        if root.has-art: VerticalLayout { alignment: center; Art { width: 24px; height: 24px; url: root.art; px: 96; radius: 4px; } }
+        Text { text: root.title; font-size: 13.5px; font-weight: root.here ? 600 : 500; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { App.go(root.page); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right && root.has-art) {
+                App.side-menu(root.page, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
         }
+    }
+}
+
+component SideHeading inherits Text {
+    height: 34px;
+    x: 22px;
+    font-size: 11px;
+    font-weight: 700;
+    color: Theme.faint;
+    vertical-alignment: bottom;
+}
+
+component SearchBox {
+    height: 38px;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted(string);
+    public function grab() { input.focus(); input.select-all(); }
+    Rectangle {
+        border-radius: 10px;
+        background: #ffffff14;
+        border-width: input.has-focus ? 1.5px : 0px;
+        border-color: Theme.accent;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 4px;
+        spacing: 9px;
+        VerticalLayout { alignment: center; Icon { source: @image-url("icons/search.svg"); size: 15px; tint: Theme.soft; } }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if input.text == "": Text { x: 0; text: "Artists, Songs, Lyrics, and More"; font-size: 14px; color: Theme.faint; }
+            input := TextInput {
+                x: 0;
+                width: parent.width;
+                single-line: true;
+                font-size: 14px;
+                color: Theme.text;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: white;
+                vertical-alignment: center;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+        if input.text != "": VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/close.svg"); size: 11px; box: 28px; tint: Theme.soft; hint: "Clear"; clicked => { input.text = ""; root.edited(""); input.focus(); } } }
+    }
+}
+
+component Sidebar {
+    width: 226px;
+    Rectangle { background: Theme.side; }
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+    flick := Flickable {
+        y: 14px;
+        height: parent.height - 14px - 58px;
+        content-width: self.width;
+        content-height: list.preferred-height;
+        list := VerticalLayout {
+            alignment: start;
+            SideRow { page: "search"; title: "Search"; icon: @image-url("icons/search.svg"); }
+            SideRow { page: "home"; title: "Home"; icon: @image-url("icons/home.svg"); }
+            SideRow { page: "new"; title: "New"; icon: @image-url("icons/new.svg"); }
+            SideRow { page: "moods"; title: "Moods & Genres"; icon: @image-url("icons/radio.svg"); }
+            Rectangle { height: 34px; SideHeading { text: "Library"; } }
+            SideRow { page: "recent"; title: "Recently Played"; icon: @image-url("icons/clock.svg"); }
+            SideRow { page: "songs"; title: "Songs"; icon: @image-url("icons/song.svg"); }
+            SideRow { page: "albums"; title: "Albums"; icon: @image-url("icons/album.svg"); }
+            SideRow { page: "artists"; title: "Artists"; icon: @image-url("icons/artist.svg"); }
+            SideRow { page: "downloads"; title: "Downloads"; icon: @image-url("icons/downloaded.svg"); }
+            SideRow { page: "pc"; title: "This PC"; icon: @image-url("icons/pc.svg"); }
+            SideRow { page: "stats"; title: "Statistics"; icon: @image-url("icons/stats.svg"); }
+            Rectangle {
+                height: 34px;
+                SideHeading { text: "Playlists"; }
+                IconButton { x: parent.width - 42px; y: 12px; box: 26px; size: 12px; icon: @image-url("icons/plus.svg"); tint: Theme.soft; hint: "New playlist"; clicked => { App.act("new-playlist"); } }
+            }
+            for item in App.playlists: SideRow { page: item.id; title: item.title; has-art: true; art: item.art; }
+            Rectangle { height: 12px; }
+        }
+    }
+    Rectangle {
+        y: parent.height - 58px;
+        height: 58px;
+        Rectangle { y: 0; height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 12px;
+            spacing: 10px;
+            VerticalLayout { alignment: center; Art { width: 30px; height: 30px; radius: 15px; url: App.account-art; px: 96; sign: @image-url("icons/user.svg"); } }
+            Text { text: App.signed-in ? App.account-name : "Sign In"; font-size: 13px; font-weight: 500; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                TouchArea { mouse-cursor: pointer; clicked => { if (App.signed-in) { App.go("settings"); } else { Prefs.act("sign-in"); } } }
+            }
+            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/gear.svg"); tint: Theme.soft; on: App.page == "settings"; hint: "Settings"; clicked => { App.go("settings"); } } }
+        }
+    }
+}
+
+component Menu {
+    property <length> tall: list.preferred-height + (App.menu-title != "" ? 66px : 0px) + 12px;
+    if App.menu-open: TouchArea {
+        clicked => { App.menu-open = false; }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { App.menu-open = false; } }
+        scroll-event(e) => { App.menu-open = false; accept }
+    }
+    pane := Glass {
+        x: max(8px, min(root.width - self.width - 8px, App.menu-x));
+        y: max(8px, min(root.height - self.height - 8px, App.menu-y));
+        width: 252px;
+        height: root.tall;
+        border-radius: 14px;
+        tone: #2b2b32e0;
+        clip: true;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: #00000090;
+        visible: self.opacity > 0.01;
+        opacity: App.menu-open ? 1 : 0;
+        transform-scale-x: App.menu-open ? 1 : 0.94;
+        transform-scale-y: App.menu-open ? 1 : 0.94;
+        animate opacity { duration: 130ms; }
+        animate transform-scale-x, transform-scale-y { duration: 260ms; easing: spring(0.2); }
+        TouchArea { }
+        if App.menu-title != "": HorizontalLayout {
+            y: 0;
+            height: 62px;
+            padding: 11px;
+            spacing: 10px;
+            Art { width: 40px; url: App.menu-art; px: 96; radius: 6px; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                horizontal-stretch: 1;
+                Text { text: App.menu-title; font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
+                Text { text: App.menu-subtitle; font-size: 11px; color: Theme.soft; overflow: elide; }
+            }
+        }
+        if App.menu-title != "": Rectangle { y: 62px; height: 1px; background: Theme.line; }
+        list := VerticalLayout {
+            y: App.menu-title != "" ? 68px : 6px;
+            height: self.preferred-height;
+            for item in App.menu: Rectangle {
+                height: item.separator ? 9px : 34px;
+                if item.separator: Rectangle { height: 1px; background: Theme.line; }
+                if !item.separator: Rectangle {
+                    Rectangle { x: 6px; width: parent.width - 12px; border-radius: 8px; background: touch.has-hover ? (item.danger ? #e5484d : #ffffff20) : transparent; }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 14px;
+                        spacing: 11px;
+                        VerticalLayout { alignment: center; Icon { source: item.icon; size: 15px; tint: item.danger && !touch.has-hover ? #ff6369 : Theme.text; } }
+                        Text { text: item.title; font-size: 13px; color: item.danger && !touch.has-hover ? #ff6369 : Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        if item.checked: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); size: 13px; } }
+                    }
+                    touch := TouchArea { mouse-cursor: pointer; clicked => { App.menu-open = false; App.menu-picked(item.id); } }
+                }
+            }
+        }
+    }
+}
+
+component Ask {
+    if App.ask-open: Rectangle {
+        background: #00000080;
+        TouchArea { clicked => { App.ask-open = false; App.ask-done(false); } }
+        Glass {
+            width: 380px;
+            height: box.preferred-height;
+            border-radius: 18px;
+            tone: #2b2b32f0;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+                Text { text: App.ask-title; font-size: 17px; font-weight: 700; color: Theme.text; wrap: word-wrap; }
+                if App.ask-text != "": Text { text: App.ask-text; font-size: 13px; color: Theme.soft; wrap: word-wrap; }
+                if App.ask-input: Rectangle {
+                    height: 38px;
+                    border-radius: 9px;
+                    background: #ffffff16;
+                    field := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        single-line: true;
+                        font-size: 14px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        selection-background-color: Theme.accent;
+                        text <=> App.ask-value;
+                        accepted => { App.ask-open = false; App.ask-done(true); }
+                        init => { self.focus(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    padding-top: 6px;
+                    Pill { text: "Cancel"; clicked => { App.ask-open = false; App.ask-done(false); } }
+                    Pill { text: App.ask-button; primary: true; clicked => { App.ask-open = false; App.ask-done(true); } }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "BitChord";
+    icon: @image-url("icon.png");
+    preferred-width: 1240px;
+    preferred-height: 800px;
+    min-width: 720px;
+    min-height: 520px;
+    background: Theme.window;
+    default-font-family: "Inter";
+    default-font-size: 13px;
+
+    in property <bool> resting;
+    public function focus-search() { if (App.page == "search") { box.grab(); } else { App.go("search"); } }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (App.ask-open) { return reject; }
+            if (e.text == " ") { Play.toggle(); return accept; }
+            if (e.text == Key.Escape) {
+                if (App.menu-open) { App.menu-open = false; }
+                else if (Play.open) { Play.open = false; Play.opened(false); }
+                else { App.back(); }
+                return accept;
+            }
+            if (e.modifiers.control && e.text == Key.RightArrow) { Play.next(); return accept; }
+            if (e.modifiers.control && e.text == Key.LeftArrow) { Play.previous(); return accept; }
+            if (e.modifiers.control && e.text == Key.UpArrow) { Play.set-volume(min(1, Play.volume + 0.05)); return accept; }
+            if (e.modifiers.control && e.text == Key.DownArrow) { Play.set-volume(max(0, Play.volume - 0.05)); return accept; }
+            if (e.modifiers.control && (e.text == "f" || e.text == "k")) { Play.open = false; root.focus-search(); return accept; }
+            if (e.modifiers.control && e.text == "l") { Play.side = Side.lyrics; Play.open = !Play.open; Play.opened(Play.open); return accept; }
+            if (e.text == Key.RightArrow) { Play.seek(Play.position + 5); return accept; }
+            if (e.text == Key.LeftArrow) { Play.seek(max(0, Play.position - 5)); return accept; }
+            reject
+        }
+
+        browse := Rectangle {
+            // Hidden for good under the open player, so it costs nothing there.
+            visible: !Play.open || player.y > 1px;
+            Sidebar { x: 0; y: 0; height: parent.height; }
+            content := Rectangle {
+                x: 226px;
+                y: 0;
+                width: parent.width - 226px;
+                height: parent.height;
+                clip: true;
+                property <length> wide: self.width;
+                changed wide => { App.width-changed(self.wide); }
+                init => { App.width-changed(self.wide); }
+
+                property <length> top: App.page == "search" ? 112px : App.can-go-back ? 52px : 8px;
+                if App.can-go-back && App.page != "search": IconButton { x: 22px; y: 12px; icon: @image-url("icons/back.svg"); size: 15px; on: true; box: 34px; hint: "Back"; clicked => { App.back(); } }
+                search := Rectangle {
+                    visible: App.page == "search";
+                    y: 0;
+                    height: 112px;
+                    box := SearchBox {
+                        x: 30px;
+                        y: 18px;
+                        width: min(620px, parent.width - 60px);
+                        text <=> App.search-text;
+                        edited(t) => { App.search-edited(t); }
+                        accepted(t) => { App.search-accepted(t); keys.focus(); }
+                    }
+                    HorizontalLayout {
+                        x: 30px;
+                        y: 66px;
+                        height: 34px;
+                        width: self.preferred-width;
+                        spacing: 8px;
+                        for name[i] in ["All", "Songs", "Albums", "Artists", "Playlists"]: Pill { height: 32px; text: name; on: App.search-filter == i; clicked => { App.search-filtered(i); } }
+                    }
+                }
+                if App.page != "settings": pages := ListView {
+                    x: 0;
+                    y: content.top;
+                    width: parent.width;
+                    height: parent.height - content.top;
+                    content-y <=> App.scroll;
+                    for block in App.blocks: BlockView { width: pages.visible-width; block: block; }
+                }
+                if App.page == "settings": SettingsPage { x: 0; width: parent.width; y: App.can-go-back ? 44px : 0px; height: parent.height - self.y; }
+            }
+            MiniPlayer {
+                x: 226px + max(16px, (parent.width - 226px - self.width) / 2);
+                y: parent.height - self.height - 16px;
+                width: min(parent.width - 226px - 32px, 900px);
+            }
+        }
+
+        player := FullPlayer {
+            x: 0;
+            width: root.width;
+            y: Play.open ? 0px : root.height + 4px;
+            height: root.height;
+            visible: self.y < root.height;
+            animate y { duration: 480ms; easing: spring; }
+        }
+        Menu { x: 0; y: 0; width: root.width; height: root.height; }
+        Ask { x: 0; y: 0; width: root.width; height: root.height; }
+        Glass {
+            x: (root.width - self.width) / 2;
+            y: App.toast-on ? 24px : -70px;
+            width: min(root.width - 40px, words.preferred-width + 44px);
+            height: 42px;
+            border-radius: 21px;
+            tone: #34343cf0;
+            visible: self.y > -60px;
+            animate y { duration: 420ms; easing: spring(0.15); }
+            words := Text { x: 22px; width: parent.width - 44px; text: App.toast; font-size: 13px; font-weight: 600; color: Theme.text; overflow: elide; }
+        }
+    }
+    init => { keys.focus(); }
+}
+
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("icon.png");
+    in property <string> now: "BitChord";
+    in property <bool> playing;
+    in property <bool> has-song;
+    tooltip: now;
+    callback show();
+    callback toggle();
+    callback next();
+    callback previous();
+    callback lyrics();
+    callback quit();
+    Menu {
+        MenuItem { title: "Open BitChord"; activated => { root.show(); } }
+        MenuSeparator { }
+        MenuItem { title: root.playing ? "Pause" : "Play"; enabled: root.has-song; activated => { root.toggle(); } }
+        MenuItem { title: "Next"; enabled: root.has-song; activated => { root.next(); } }
+        MenuItem { title: "Previous"; enabled: root.has-song; activated => { root.previous(); } }
+        MenuItem { title: "Floating Lyrics"; activated => { root.lyrics(); } }
+        MenuSeparator { }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
     }
 }

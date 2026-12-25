@@ -26,3 +26,66 @@ pub fn game_running() -> bool {
 
 /// Puts the calling thread behind everything the listener is doing.
 pub fn background_thread() {}
+
+pub enum MediaCommand {
+    Show,
+    Player(crate::player::Msg),
+}
+
+/// The system's own media controls.
+pub struct Media;
+
+impl Media {
+    pub fn new(_: impl Fn(MediaCommand) + Send + Sync + 'static) -> Option<Self> {
+        None
+    }
+
+    pub fn show(&self, _: Option<&crate::model::Song>, _: bool, _: f64, _: f64, _: bool) {}
+}
+
+pub fn region() -> Option<String> {
+    None
+}
+
+/// Whether one of this app's own windows is the one being used.
+pub fn in_front() -> bool {
+    std::env::var_os("BITCHORD_AWAY").is_none()
+}
+
+pub fn polish_window(_: &str) {}
+pub fn polish_floating(_: &str) {}
+
+pub fn floating_place() -> Option<(i32, i32)> {
+    None
+}
+
+pub fn give_back_memory() {}
+
+pub fn copy(_: &str) {}
+pub fn show_file(_: &str) {}
+pub fn open_sound_settings() {}
+
+pub fn starts_with_windows() -> bool {
+    false
+}
+
+pub fn start_with_windows(_: bool) {}
+
+pub fn pick_folder() -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Opens Google's sign-in and returns the cookie, or an empty error when the
+/// window was simply closed.
+pub fn sign_in_window() -> std::result::Result<String, String> {
+    Err("Signing in works on Windows only.".into())
+}
+
+/// Whether this is the first BitChord running; a second one wakes the first.
+pub fn first_instance(_: impl Fn() + Send + 'static) -> bool {
+    true
+}
+
+pub fn sign_in_process() -> i32 {
+    1
+}
