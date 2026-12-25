@@ -319,6 +319,9 @@ private struct CompactPhoneSearchDrawer: ViewModifier {
 struct SearchView: View {
     /// Upstream `TYPEAHEAD_MAX_RESULTS` in MainViewModel.kt.
     private static let typeaheadMaxResults = 15
+    /// Songs above the completions. Few enough that the completions are still a
+    /// short scroll away with the keyboard up.
+    private static let typeaheadMaxSongs = 6
     @Environment(PlaybackController.self) private var controller
     @Environment(AppModel.self) private var appModel
     @Environment(AuthController.self) private var auth
@@ -349,6 +352,9 @@ struct SearchView: View {
     /// `TYPEAHEAD_MEDIA_DEBOUNCE_MS`).
     @State private var typeaheadHits: [SearchHitDTO] = []
     @State private var typeaheadTask: Task<Void, Never>?
+    /// The songs for what is typed are on their way. Their room is held, so the
+    /// completions under them do not jump from under a finger.
+    @State private var typeaheadPending = false
     /// The in-flight search, so leaving the screen or starting a new one can
     /// abandon it. Without a handle the late answer from an abandoned search
     /// writes its results into whatever the screen is showing by then.
@@ -751,6 +757,7 @@ struct SearchView: View {
         suggestTask = nil
         typeaheadTask?.cancel()
         typeaheadTask = nil
+        typeaheadPending = false
     }
 
     #if os(macOS)
@@ -1506,26 +1513,41 @@ struct SearchView: View {
     }
 
     private var suggestionList: some View {
-        List {
+        let media = TypeaheadRows(
+            typeaheadHits, most: Self.typeaheadMaxResults, mostSongs: Self.typeaheadMaxSongs
+        )
+        return List {
+            // The songs lead: a half-typed query is usually a song to play, not
+            // words to finish.
+            if !media.songs.isEmpty {
+                Section("Songs") {
+                    ForEach(media.songs) { hit in
+                        typeaheadRow(hit)
+                    }
+                }
+            } else if typeaheadPending, typeaheadHits.isEmpty {
+                Section("Songs") {
+                    ForEach(0..<Self.typeaheadMaxSongs, id: \.self) { _ in
+                        SkeletonSongRow()
+                            .listRowInsets(EdgeInsets(top: 2, leading: 24, bottom: 2, trailing: 24))
+                            .searchRowChrome()
+                    }
+                }
+            }
             Section("Suggestions") {
                 // The first row is the text as typed, named as the action it
-                // is, so running exactly what was asked is always the nearest
-                // row to the keyboard rather than something to aim past —
-                // upstream puts this row above the server's completions.
+                // is, so running exactly what was asked is there even when the
+                // service completes it with nothing.
                 suggestionRow(term, isQueryAction: true)
                 ForEach(completions, id: \.self) { completion in
                     suggestionRow(completion)
                 }
             }
-            // Upstream's `searchTypeaheadDropdown`: live media rows while the
-            // field is still being edited, so a half-typed query already answers
-            // the question. They sit above the recents — the recents list is long
-            // and used to push the answers below the fold, where nobody saw them.
-            // Capped at 15 because a dropdown is not a results page.
-            let media = Array(typeaheadHits.prefix(Self.typeaheadMaxResults))
-            if !media.isEmpty {
+            // Artists, albums and playlists, above the recents: that list is
+            // long and used to push the answers below the fold.
+            if !media.others.isEmpty {
                 Section {
-                    ForEach(media) { hit in
+                    ForEach(media.others) { hit in
                         typeaheadRow(hit)
                     }
                 }
@@ -1902,6 +1924,7 @@ struct SearchView: View {
     private func scheduleSuggestions(_ value: String) {
         suggestTask?.cancel()
         typeaheadTask?.cancel()
+        typeaheadPending = false
         let term = value.trimmingCharacters(in: .whitespacesAndNewlines)
         // The Addons source has no completion service of its own, and YouTube's
         // completions under an addon query would be answers from the wrong
@@ -1931,6 +1954,7 @@ struct SearchView: View {
         // The media dropdown debounces a little longer than the text
         // completions so the pricier request doesn't fire per keystroke; a
         // late answer for a term the reader has moved past is dropped, not shown.
+        typeaheadPending = true
         typeaheadTask = Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
@@ -1948,6 +1972,7 @@ struct SearchView: View {
             await MainActor.run {
                 guard !Task.isCancelled, self.term == term, term != self.searchedTerm else { return }
                 typeaheadHits = hits
+                typeaheadPending = false
             }
         }
     }

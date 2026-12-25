@@ -93,6 +93,26 @@ struct SearchHitDTO: Codable, Identifiable, Hashable {
     }
 }
 
+/// What is shown while a search is still being typed: the songs that answer it,
+/// and everything else the service found.
+struct TypeaheadRows {
+    /// Songs ahead of videos, each in the service's own order.
+    var songs: [SearchHitDTO] = []
+    var others: [SearchHitDTO] = []
+
+    /// `most` rows in all, `mostSongs` of them on top. Songs past that open the
+    /// other list rather than being lost.
+    init(_ hits: [SearchHitDTO], most: Int, mostSongs: Int) {
+        // The promoted card is often repeated among the rows.
+        var seen = Set<String>()
+        let shown = hits.filter { seen.insert($0.id).inserted }.prefix(most)
+        let tracks = shown.filter { !$0.isBrowse }
+        let ordered = tracks.filter { $0.isVideo != true } + tracks.filter { $0.isVideo == true }
+        songs = Array(ordered.prefix(mostSongs))
+        others = shown.filter(\.isBrowse) + ordered.dropFirst(mostSongs)
+    }
+}
+
 /// One page of a search: the rows plus the token for the next page, if there
 /// is one. The token is null once the result set is exhausted.
 struct SearchPageDTO {
