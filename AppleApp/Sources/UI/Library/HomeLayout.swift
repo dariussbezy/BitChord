@@ -172,9 +172,9 @@ extension HomeLayout {
         // and the other two land between feed shelves so the page reads as one
         // mixed feed rather than "local block, then YouTube block".
         let localByKey = Dictionary(uniqueKeysWithValues: localRows.map { ($0.key, $0.shelf) })
-        let onRepeat = localByKey[onRepeat].map { (onRepeat, $0) }
-        let jumpBack = localByKey[jumpBackIn].map { (jumpBackIn, $0) }
-        let moreLike = localByKey[moreLike].map { (moreLike, $0) }
+        let onRepeat: (String, FeedShelf)? = localByKey[Self.onRepeat].map { (Self.onRepeat, $0) }
+        let jumpBack: (String, FeedShelf)? = localByKey[Self.jumpBackIn].map { (Self.jumpBackIn, $0) }
+        let moreLike: (String, FeedShelf)? = localByKey[Self.moreLike].map { (Self.moreLike, $0) }
 
         if let onRepeat { result.append(HomeSectionPref(key: onRepeat.0, title: onRepeat.1.title)) }
 
@@ -334,5 +334,12 @@ final class HomePrefs {
     func setSpeedDialEnabled(_ value: Bool) {
         speedDialEnabled = value
         PlatformSettings.shared.putBoolean(key: Self.speedDialKey, value: value)
+    }
+}
+
+/// Swift 6.4 has this; the check is compiled with an older one.
+extension Result where Failure == any Error {
+    init(catching body: () async throws -> Success) async {
+        do { self = .success(try await body()) } catch { self = .failure(error) }
     }
 }

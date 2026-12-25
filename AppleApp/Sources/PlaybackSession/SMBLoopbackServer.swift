@@ -103,9 +103,9 @@ final class SMBLoopbackServer: @unchecked Sendable {
     func ensureAlive() async {
         let task = lock.withLock { () -> Task<Void, Never> in
             if let reviving { return reviving }
-            let task = Task {
-                await revive()
-                lock.withLock { reviving = nil }
+            let task = Task<Void, Never> {
+                await self.revive()
+                self.lock.withLock { self.reviving = nil }
             }
             reviving = task
             return task

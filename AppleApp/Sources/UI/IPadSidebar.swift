@@ -169,7 +169,7 @@ final class SidebarSelectionGuard: NSObject, UITabBarControllerDelegate {
                 let children = (tab as? UITabGroup)?.children ?? [tab]
                 for child in children {
                     if let icons = SidebarSymbols.images(for: child) {
-                        child.selectedImage = icons.active
+                        _ = icons.active
                     }
                 }
             }
