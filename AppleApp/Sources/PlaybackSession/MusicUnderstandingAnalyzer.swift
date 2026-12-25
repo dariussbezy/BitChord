@@ -70,11 +70,9 @@ enum MusicUnderstandingAnalyzer {
 
     /// True when the current OS can run Music Understanding analysis.
     static var isAvailable: Bool {
-        #if canImport(MusicUnderstanding)
         if #available(iOS 27.0, macOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *) {
             return true
         }
-        #endif
         return false
     }
 
