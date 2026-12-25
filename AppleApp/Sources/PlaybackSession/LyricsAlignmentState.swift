@@ -28,6 +28,16 @@ enum LyricsAlignmentState: Equatable {
         }
     }
 
+    /// Whether the listener has something to do about it. How well the words
+    /// were timed shows in the words themselves; only what a tap can put right
+    /// is worth a line over them.
+    var asksForListener: Bool {
+        switch self {
+        case .permissionNeeded, .audioUnavailable, .failed: true
+        case .idle, .languageUnavailable, .deviceUnavailable, .analyzing, .partial, .complete, .noMatch: false
+        }
+    }
+
     var canRetry: Bool {
         switch self {
         case .languageUnavailable, .deviceUnavailable, .analyzing, .idle: false

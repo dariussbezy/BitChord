@@ -39,7 +39,7 @@ use analysis::Analysis;
 use bridge::apply_bridge;
 use cache::{analyze_cached, last_sources};
 use choose::plan_from_with_phrase_bars;
-use cue::record_transition_edges;
+use cue::{bound_cue, record_transition_edges};
 use edges::respect_music_edges;
 use mix_out::resolve_mix_out_anchor;
 use vocal_overlap::vocal_activity_between;
@@ -49,14 +49,17 @@ const MIN_BEATMATCH_CONFIDENCE: f64 = 0.55;
 const MIN_DJ_CONFIDENCE: f64 = 0.2;
 const MIN_BPM: f64 = 40.0;
 const MAX_BPM: f64 = 220.0;
-/// How far a Beatmatched pair may drift from unity and still stretch.
-///
-/// Apple AutoMix's documented failure mode is comic warps (reviewers report
-/// ~0.75×–1.5×). Beatmatched stretch stays inside this band; DjAssisted never
-/// stretches at all — it rides filters instead.
+/// How far apart two tempos may be and still count as the same beat.
 const MAX_STRETCH_DEVIATION: f64 = 0.04;
-/// Alias used at call sites that stretch an incoming track onto the outgoing.
-const MAX_BEATMATCH_STRETCH: f64 = MAX_STRETCH_DEVIATION;
+/// How far the incoming may be **slowed** onto the outgoing's beat. It is never
+/// sped up: a song playing faster than itself is the one thing a listener
+/// always hears as wrong. The band is this narrow because the walk back to the
+/// record's own tempo is a speed-up of the same size. A pair outside it plays
+/// both records at their own tempo, under a shorter filter blend.
+const MAX_BEATMATCH_STRETCH: f64 = 0.02;
+/// A LoopMix holds two loops together for bars on end while the incoming walks
+/// home, so its records have to agree closer still.
+const MAX_LOOPMIX_STRETCH: f64 = 0.01;
 const VOCAL_ACTIVE_THRESHOLD: f64 = 0.6;
 const FILTER_SWEEP: f64 = 1.0;
 const AUTO_TRANSITION_MAX_BEATS: f64 = 16.0;
@@ -100,6 +103,27 @@ const MIX_IN_END_MARGIN_SECONDS: f64 = 10.0;
 const MAX_CUE_SECONDS: f64 = 8.0;
 const MAX_CUE_BEATS: f64 = 16.0;
 const MAX_CUE_FRACTION: f64 = 0.06;
+/// A long intro is entered later than its top: this many bars before the voice
+/// or the beat arrives, so the next record gets going while the last one is
+/// still leaving rather than after half a minute of intro.
+const LEAD_IN_BARS: usize = 8;
+/// The shorter lead, for an intro whose earlier bars are close to silent and
+/// for one that cannot spare eight.
+const SHORT_LEAD_IN_BARS: usize = 4;
+/// The lead is never shorter than this, or the blend would run past the voice.
+const MIN_LEAD_IN_SECONDS: f64 = 7.0;
+/// Eight bars of a slow record are half a minute; past this it gets the four.
+const MAX_LEAD_IN_SECONDS: f64 = 20.0;
+/// Skipping less than this much intro is not worth leaving the top for.
+const MIN_INTRO_SKIP_SECONDS: f64 = 4.0;
+/// The furthest into a record a mix-in starts because of its intro. The vocal
+/// model listens to the first 22 s, so everything skipped is known to be
+/// unsung rather than guessed at.
+const MAX_INTRO_SKIP_SECONDS: f64 = 22.0;
+/// Below this a frame counts as unsung when deciding what may be skipped.
+/// Stricter than [`VOCAL_ACTIVE_THRESHOLD`]: a missed voice costs a line of
+/// the song, a false one only costs a longer intro.
+const UNSUNG_THRESHOLD: f64 = 0.45;
 /// Upstream bass-swap tuning constants (TransitionPlanner.kt:351-364).
 const HANDOFF_FRACTION: f64 = 0.5;
 const DEFAULT_BASS_SWAP_FRACTION: f64 = 0.7;
@@ -130,10 +154,10 @@ const UPSTREAM_MAX_OVERLAP_SECONDS: f64 = 16.0;
 const LONG_BLEND_BEATS: usize = 64;
 const LONG_BLEND_SECONDS: f64 = 32.0;
 /// After the blend, walk the matched tempo back to the record's own over
-/// this many beats of the tempo it was matched to. Every beat of it runs
-/// through the stretcher; 32 beats kept the first ~40 s of each song stretched,
-/// and the tempo walk is just as even over eight.
-const POST_BLEND_GLIDE_BEATS: f64 = 8.0;
+/// this many beats of the tempo it was matched to: slow enough that the walk
+/// is not heard as the song picking up. Every beat of it runs through the
+/// stretcher, so it is no longer than that.
+const POST_BLEND_GLIDE_BEATS: f64 = 16.0;
 /// A stretch this close to unity drifts less than 10 ms across the longest
 /// blend, which is inside what the ear hears as one beat. Matching it would
 /// buy nothing and run the whole blend through the stretcher.
@@ -284,6 +308,7 @@ pub fn plan_pair_with_phrase_bars(
             plan_from_with_phrase_bars(&out, &inc, fade, allow_effects, phrase_bars, loopmix_enabled)
         });
     respect_music_edges(&out, &inc, &mut plan);
+    bound_cue(&inc, &mut plan);
     apply_bridge(&out, &mut plan);
     record_transition_edges(&out, &inc, &plan);
     log_plan(&out, &inc, &plan, tier_label);

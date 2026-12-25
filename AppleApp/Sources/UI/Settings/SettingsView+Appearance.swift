@@ -140,12 +140,6 @@ extension SettingsView {
         }
 
         rows.group()
-        rows.row("Translate to", "translation language", "romanize") {
-            SettingsLink("Translate to", value: translationLanguage.isEmpty
-                ? String(localized: "App Language")
-                : Locale.current.localizedString(forIdentifier: translationLanguage) ?? translationLanguage
-            ) { TranslationPreferenceView(selection: $translationLanguage, translator: controller.lyricsTranslator) }
-        }
         #if !arch(x86_64)
         rows.row("Word Timing", "word-by-word", "karaoke", "align", "download", "storage", when: syncedLyrics) {
             SettingsLink("Word Timing", value: WordTimingView.summary(isOn: lyricWordTiming)) {

@@ -94,9 +94,14 @@ actor LyricListener {
     /// Hears the whole song, beginning where the listener is. Nil when it could
     /// not be read or the model gave no answer.
     ///
-    /// `soFar` is given what has been heard in one piece from there, after the
-    /// first window and the third: enough for the verse being sung
-    /// while the rest is still being heard, or is still arriving.
+    /// The window the listener is in comes first, and still does when they have
+    /// moved on by the time it is heard: a song that began while the app was
+    /// away, or one skipped through. The windows further off are heard on the
+    /// efficiency cores, which is still several times faster than they are sung.
+    ///
+    /// `soFar` is given what has been heard in one piece from there: at once,
+    /// and again whenever the listener is about to run past what it had. A song
+    /// still arriving over the network can take minutes to be heard to its end.
     func hear(
         _ columns: [[Int]],
         song: String? = nil,
@@ -104,6 +109,7 @@ actor LyricListener {
         from start: Double = 0,
         soon: Bool,
         decode: @escaping LyricsAudioAligner.Decode,
+        playhead: LyricsAudioAligner.Playhead? = nil,
         soFar: @Sendable (Hearing, _ seconds: Range<Int>) async -> Void = { _, _ in }
     ) async -> Hearing? {
         let seconds = Int(durationSeconds.rounded(.up))
@@ -113,46 +119,73 @@ actor LyricListener {
         // Begun a moment ago, before the lyric came: one window back still
         // covers the line being sung as the next begins.
         if let opening, opening.song == song, opening.window == first - 1 { first -= 1 }
-        let order = Array(first..<count) + Array(0..<first)
+        var queue = Array(first..<count) + Array(0..<first)
         var parts = [Data?](repeating: nil, count: count)
+        // How far, in seconds, what `soFar` was given reaches.
+        var given = 0
         // The next window is read while this one is heard.
-        var reading: Task<[Float]?, Never>?
-        defer { reading?.cancel() }
-        for (index, window) in order.enumerated() {
-            let current = reading
+        var reading: (window: Int, task: Task<[Float]?, Never>)?
+        defer { reading?.task.cancel() }
+        while !queue.isEmpty {
+            guard await Self.inFront() else { return nil }
+            let now = await playhead?() ?? start
+            let here = Self.window(at: now, of: seconds)
+            // The window before, when it is heard already, costs nothing to keep.
+            let kept = queue[0] == here - 1 && !needsAudio(queue[0], columns: columns, song: song, seconds: seconds)
+            if here != queue[0], !kept, queue.contains(here) {
+                let left = queue.sorted()
+                queue = left.filter { $0 >= here } + left.filter { $0 < here }
+                first = here
+                given = 0
+            }
+            let window = queue.removeFirst()
+            var current: Task<[Float]?, Never>?
+            if let reading, reading.window == window { current = reading.task } else { reading?.task.cancel() }
             reading = nil
-            if index + 1 < count, needsAudio(order[index + 1], columns: columns, song: song, seconds: seconds) {
-                let next = order[index + 1]
-                reading = Task {
-                    _ = await current?.value
+            if let next = queue.first, needsAudio(next, columns: columns, song: song, seconds: seconds) {
+                let before = current
+                reading = (next, Task {
+                    _ = await before?.value
                     return await self.audio(
                         from: next * Self.step - Self.context, durationSeconds: durationSeconds, decode: decode
                     )
-                }
+                })
             }
             guard let part = await part(
                 window, columns: columns, song: song, durationSeconds: durationSeconds, soon: soon,
-                decode: decode, reading: current
+                gently: playhead == nil || window < here || window > here + 1, decode: decode, reading: current
             ) else { return nil }
             parts[window] = part
-            if window >= first, index + 1 < count, [1, 3].contains(index + 1) {
-                let piece = parts[first...window].reduce(into: Data()) { $0.append($1 ?? Data()) }
+            guard window >= first, !queue.isEmpty, parts[first...window].allSatisfy({ $0 != nil }) else { continue }
+            let reached = min(seconds, (window + 1) * Self.step)
+            let position = await playhead?() ?? start
+            if given == 0 || position + Double(Self.step) > Double(given) {
+                given = reached
                 await soFar(
-                    Hearing(values: piece, columns: columns.count),
-                    first * Self.step..<min(seconds, (window + 1) * Self.step)
+                    Hearing(values: parts[first...window].reduce(into: Data()) { $0.append($1 ?? Data()) }, columns: columns.count),
+                    first * Self.step..<reached
                 )
             }
         }
         return Hearing(values: parts.reduce(into: Data()) { $0.append($1 ?? Data()) }, columns: columns.count)
     }
 
+    /// Waits while iOS has the app in the background, where the song is not
+    /// listened to. False when the work was given up meanwhile.
+    private static func inFront() async -> Bool {
+        while MusicUnderstandingAnalyzer.isBackgrounded, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+        }
+        return !Task.isCancelled
+    }
+
     /// Hears one window and nothing else.
     func hear(
-        _ columns: [[Int]], song: String?, window: Int, durationSeconds: Double, soon: Bool,
+        _ columns: [[Int]], song: String?, window: Int, durationSeconds: Double, soon: Bool, gently: Bool = false,
         decode: @escaping LyricsAudioAligner.Decode
     ) async -> Hearing? {
         await part(
-            window, columns: columns, song: song, durationSeconds: durationSeconds, soon: soon, decode: decode
+            window, columns: columns, song: song, durationSeconds: durationSeconds, soon: soon, gently: gently, decode: decode
         ).map { Hearing(values: $0, columns: columns.count) }
     }
 
@@ -189,7 +222,7 @@ actor LyricListener {
     /// One window's rows: from what is known, from what was begun before the
     /// lyric came, or heard now.
     private func part(
-        _ window: Int, columns: [[Int]], song: String?, durationSeconds: Double, soon: Bool,
+        _ window: Int, columns: [[Int]], song: String?, durationSeconds: Double, soon: Bool, gently: Bool,
         decode: @escaping LyricsAudioAligner.Decode, reading: Task<[Float]?, Never>? = nil
     ) async -> Data? {
         let seconds = Int(durationSeconds.rounded(.up))
@@ -211,17 +244,13 @@ actor LyricListener {
         guard let audio = await withTaskCancellationHandler(
             operation: { await reading.value }, onCancel: { reading.cancel() }
         ), !Task.isCancelled else { return nil }
-        // None of it while iOS has the app in the background.
-        while MusicUnderstandingAnalyzer.isBackgrounded {
-            try? await Task.sleep(for: .seconds(2))
-            if Task.isCancelled { return nil }
-        }
+        guard await Self.inFront() else { return nil }
         // A second's work for a lyric being read now: it does not queue behind
         // the minute a transition can take to plan.
         let turn = UUID()
         if soon { await AnalysisTurns.shared.hurry(turn) }
         guard let part = await AnalysisTurns.take(id: turn, {
-            await Task.isCancelled ? nil : self.predict(audio, columns: columns, frames: frames)
+            await Task.isCancelled ? nil : self.predict(audio, columns: columns, frames: frames, gently: gently)
         }) else { return nil }
         remember(part, window: window, columns: columns, song: song, seconds: seconds)
         return Task.isCancelled ? nil : part
@@ -262,15 +291,38 @@ actor LyricListener {
         return nil
     }
 
-    private func predict(_ audio: [Float], columns: [[Int]], frames: Int) -> Data? {
-        autoreleasepool { logits(audio).flatMap { Self.pick(columns, from: $0, frames: frames) } }
+    /// `gently` for what the listener is not waiting on: at background priority
+    /// the work keeps to the efficiency cores, for a fraction of the heat.
+    private func predict(_ audio: [Float], columns: [[Int]], frames: Int, gently: Bool) async -> Data? {
+        guard let model = load() else { return nil }
+        defer { scheduleRelease() }
+        guard gently else {
+            return autoreleasepool { Self.logits(audio, model).flatMap { Self.pick(columns, from: $0, frames: frames) } }
+        }
+        // A queue and not a task: a task takes on the priority of whoever
+        // waits for it.
+        let loaded = Loaded(model: model)
+        return await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .background).async {
+                done.resume(returning: autoreleasepool {
+                    Self.logits(audio, loaded.model).flatMap { Self.pick(columns, from: $0, frames: frames) }
+                })
+            }
+        }
     }
+
+    /// A model answers from any thread.
+    private struct Loaded: @unchecked Sendable { let model: MLModel }
 
     /// How likely every letter is in every frame.
     private func logits(_ audio: [Float]) -> MLMultiArray? {
-        #if arch(arm64)
         guard let model = load() else { return nil }
         defer { scheduleRelease() }
+        return Self.logits(audio, model)
+    }
+
+    private static func logits(_ audio: [Float], _ model: MLModel) -> MLMultiArray? {
+        #if arch(arm64)
         return autoreleasepool {
             var mean: Float = 0, power: Float = 0
             for sample in audio { mean += sample }
@@ -285,7 +337,7 @@ actor LyricListener {
                 let output = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["audio": input]))
                 guard let logits = output.featureValue(for: "logits")?.multiArrayValue,
                       logits.dataType == .float16, logits.shape.count == 3,
-                      logits.shape[1].intValue >= (Self.context + Self.step) * Self.framesPerSecond
+                      logits.shape[1].intValue >= (context + step) * framesPerSecond
                 else { return nil }
                 return logits
             } catch {

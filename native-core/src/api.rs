@@ -4,7 +4,7 @@
 use crate::mixer::{TrackInfo, TrackSource};
 use crate::records::{
     AlignmentSegmentRec, AutomixAnalysisOverlayRec, AutomixTier, DecodedRegion, EngineError,
-    LoadRequest, LyricFitRec, LyricWordFitRec, MixPairInfoRec, MixWaveformRec, PictureMapRec, TrackInfoRec, TrackMetadata,
+    LoadRequest, LyricFitRec, LyricRestRec, LyricWordFitRec, MixPairInfoRec, MixWaveformRec, PictureMapRec, TrackInfoRec, TrackMetadata,
     TransitionPlanRec, VersionAlignmentRec,
 };
 use crate::PlaybackRegions;
@@ -293,6 +293,8 @@ pub fn fit_lyrics(
         guided: fit.guided,
         score: fit.score,
         gain: fit.gain,
+        line_offsets_ms: fit.line_offsets_ms,
+        rests: fit.rests.iter().map(|&(start_ms, end_ms)| LyricRestRec { start_ms, end_ms }).collect(),
     })
 }
 

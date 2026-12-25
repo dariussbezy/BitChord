@@ -196,19 +196,3 @@ struct LyricsSourceOption: Identifiable, Decodable {
         return count == 0 ? String(localized: "None") : String(localized: "\(count) On")
     }
 }
-
-struct TranslationPreferenceView: View {
-    @Binding var selection: String
-    let translator: LyricsTranslator
-    @State private var search = ""
-    var body: some View {
-        List {
-            SettingsChoice(title: "App Language", selected: selection.isEmpty) { selection = "" }
-            ForEach(translator.languages.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { language in
-                SettingsChoice(title: "\(language.name)", selected: selection == language.code) { selection = language.code }
-            }
-        }
-        .navigationTitle("Translate To")
-        .searchable(text: $search)
-    }
-}

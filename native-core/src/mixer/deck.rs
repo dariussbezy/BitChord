@@ -3,7 +3,7 @@
 
 use super::types::TransitionPlan;
 use super::voice::Voice;
-use super::{MAX_CUE_FRACTION, MAX_CUE_SECONDS, MIN_INCOMING_CLEARANCE_S};
+use super::{max_mix_in_depth, MIN_INCOMING_CLEARANCE_S};
 use crate::time_stretch::TimeStretch;
 
 /// Media3 `DEFAULT_SILENCE_THRESHOLD_LEVEL` (1024 of int16 full scale).
@@ -301,11 +301,11 @@ pub(super) fn bound_mix_in_depth(requested: f64, plan: &TransitionPlan, duration
     if requested <= 0.0 || duration <= 0.0 || plan.cue_seconds <= 0.0 {
         return requested;
     }
-    let ceiling = MAX_CUE_SECONDS.min(duration * MAX_CUE_FRACTION);
+    let ceiling = max_mix_in_depth(duration);
     if requested > ceiling {
         log::warn!(
-            "planned mix-in at {requested:.1}s exceeds the {MAX_CUE_SECONDS}s / \
-             {MAX_CUE_FRACTION} bound for a {duration:.1}s track; starting at 0"
+            "planned mix-in at {requested:.1}s exceeds the {ceiling:.1}s bound for a \
+             {duration:.1}s track; starting at 0"
         );
         return 0.0;
     }

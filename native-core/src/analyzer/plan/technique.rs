@@ -5,13 +5,16 @@ use super::analysis::{Analysis, Tier};
 use super::bridge::{vocal_peak_between, VOCAL_FREE_MEAN_MAX, VOCAL_FREE_PEAK_MAX};
 use super::choose::{energy_between, pair_salt};
 use super::cue::{beat_seconds_of, incoming_handoff};
-use super::edges::{assess, final_chord_attack, normalized_tempo_ratio, tempo_summary};
+use super::edges::{
+    assess, final_chord_attack, normalized_tempo_ratio, tempo_summary, transparent_playback_rate,
+};
 use super::key::{key_distance, trusted_key};
 use super::mix_out::resolve_mix_out_anchor;
 use super::vocal_overlap::vocal_activity_between;
 use super::{
     AUTO_FALLBACK_SECONDS, AUTO_MIN_SECONDS, AUTO_TRANSITION_MAX_SECONDS,
-    DEFAULT_BASS_SWAP_FRACTION, FILTER_SWEEP, MAX_BPM, MAX_STRETCH_DEVIATION, MIN_BPM,
+    DEFAULT_BASS_SWAP_FRACTION, FILTER_SWEEP, MAX_BEATMATCH_STRETCH, MAX_BPM,
+    MAX_STRETCH_DEVIATION, MIN_BPM,
     MIN_DJ_CONFIDENCE,
 };
 use crate::mixer::{TransitionPlan, TransitionStyle};
@@ -704,6 +707,9 @@ pub(super) fn effect_window_start(window_end_seconds: f64, window_seconds: f64) 
     (window_end_seconds - window_seconds).max(0.0)
 }
 
+/// A long blend needs the two grids locked for all of it: trusted beats, and a
+/// tempo that can be matched without speeding the incoming up.
 pub(super) fn long_blend_allowed(outgoing: &Analysis, incoming: &Analysis) -> bool {
     assess(outgoing, incoming) == Tier::Beatmatched
+        && transparent_playback_rate(outgoing.bpm, incoming.bpm, MAX_BEATMATCH_STRETCH).is_some()
 }

@@ -55,7 +55,6 @@ struct SettingsView: View {
     @AppStorage("player_lyric_line") var playerLyricLine = true
     @AppStorage("show_music_videos") var showMusicVideos = false
     @State var videoOverCellular = PlatformSettings.shared.getBoolean(key: "video_over_cellular", default: false)
-    @AppStorage("translation_language") var translationLanguage = ""
     @State var syncedLyrics = PlatformSettings.shared.getBoolean(key: "synced_lyrics", default: true)
     @State var convertVideo = PlatformSettings.shared.getBoolean(key: "convert_video_to_audio", default: true)
     @State var swipeNext = PlatformSettings.shared.getBoolean(key: "swipe_to_play_next", default: false)
@@ -225,7 +224,6 @@ struct SettingsView: View {
             VideoPlayback.shared.refreshNetworkPolicy()
         }
         .onChange(of: lyricsBlur) { _, value in AppSettings.shared.setLyricsBlur(value: value) }
-        .onChange(of: translationLanguage) { _, value in AppSettings.shared.setTranslationLanguage(value: value) }
         .sheet(isPresented: $loginPresented) { loginSheet }
         .sheet(isPresented: $discordPresented) { DiscordLoginView() }
         // The offer again, from inside Settings, when Automix is switched on with

@@ -128,15 +128,24 @@ pub(crate) const MIX_VIEW_FADER_POINTS: usize = 64;
 /// land in the outro (upstream `MIN_INCOMING_CLEARANCE_SECONDS`).
 const MIN_INCOMING_CLEARANCE_S: f64 = 5.0;
 /// Longest mix-in the mixer will open a track at, in seconds and as a fraction
-/// of its duration. The planner owns the decision (`analyzer::plan`) and adds a
-/// beat-based bound on top; these are the two the mixer can restate, so a plan
-/// that somehow arrives too deep is caught before it reaches `seek_seconds`.
+/// of its duration. The planner owns the decision (`analyzer::plan`) and keeps
+/// every cue inside [`max_mix_in_depth`]; the mixer restates it, so a plan that
+/// somehow arrives too deep is caught before it reaches `seek_seconds`.
 ///
-/// The fraction is a floor for short material, not a ceiling for long: 6 % of a
-/// one-minute clip is under four seconds, and an eight-second skip there is an
-/// eighth of the record.
-const MAX_CUE_SECONDS: f64 = 8.0;
-const MAX_CUE_FRACTION: f64 = 0.06;
+/// The seconds leave room for a long instrumental intro to be entered at the
+/// phrase that leads into the voice, and the fraction keeps a short record from
+/// losing a real share of itself.
+const MAX_MIX_IN_SECONDS: f64 = 32.0;
+const MAX_MIX_IN_FRACTION: f64 = 0.15;
+
+/// The deepest a planned mix-in may open a track of `duration` seconds.
+pub(crate) fn max_mix_in_depth(duration: f64) -> f64 {
+    if duration > 0.0 {
+        MAX_MIX_IN_SECONDS.min(duration * MAX_MIX_IN_FRACTION)
+    } else {
+        MAX_MIX_IN_SECONDS
+    }
+}
 /// Upstream `swapCurrentToVersion`'s `swapCrossfadeMs` — the equal-power
 /// crossfade a same-track source swap (quality upgrade, alternate version)
 /// runs over. Long enough to hide a decoder swap, short enough that a

@@ -5,7 +5,7 @@ use super::bridge::apply_bridge;
 use super::cache::find_next_energy_dip;
 use super::cache::{analysis_cache, apply_overlay};
 use super::choose::{effect_earned, plan_from, plan_from_with_phrase_bars};
-use super::cue::{cue_for, incoming_cue, incoming_entry, realized_window, record_transition_edges};
+use super::cue::{bound_cue, cue_for, incoming_cue, incoming_entry, realized_window, record_transition_edges};
 use super::edges::{
     assess, final_chord_attack, normalized_tempo_ratio, respect_music_edges, section_fade_cap,
     tempo_summary, transparent_playback_rate,
@@ -28,6 +28,7 @@ mod crossfade;
 mod cues;
 mod edges;
 mod grid;
+mod intros;
 mod keys;
 mod mix_out;
 mod techniques;

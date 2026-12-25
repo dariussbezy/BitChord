@@ -929,6 +929,7 @@ dependencies = [
  "objc2-core-audio",
  "objc2-core-audio-types",
  "objc2-core-foundation",
+ "rayon",
  "rten",
  "rten-tensor",
  "rtrb",

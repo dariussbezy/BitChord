@@ -3,6 +3,7 @@ enum LyricsAlignmentStateTests {
     static func main() throws {
         try testRetryIsOfferedForRecoverableOutcomesOnly()
         try testPartialAndCompleteHaveDistinctExplanations()
+        try testOnlyWhatTheListenerCanPutRightIsShown()
         try testLocaleCandidatesPreferExactPreferenceThenSortFallbacks()
         try testLocaleCandidatesIncludeDetectedLanguageAlternatives()
         print("lyrics alignment state tests passed")
@@ -25,6 +26,15 @@ enum LyricsAlignmentStateTests {
                    "partial status should identify incomplete coverage")
         try expect(LyricsAlignmentState.complete.message?.contains("synced locally") == true,
                    "complete status should identify local sync")
+    }
+
+    private static func testOnlyWhatTheListenerCanPutRightIsShown() throws {
+        for state in [LyricsAlignmentState.permissionNeeded, .audioUnavailable, .failed] {
+            try expect(state.asksForListener && state.canRetry && state.message != nil, "\(state) needs its notice and a retry")
+        }
+        for state in [LyricsAlignmentState.idle, .analyzing, .partial, .complete, .noMatch] {
+            try expect(!state.asksForListener, "\(state) is not the listener's to fix")
+        }
     }
 
     private static func testLocaleCandidatesPreferExactPreferenceThenSortFallbacks() throws {

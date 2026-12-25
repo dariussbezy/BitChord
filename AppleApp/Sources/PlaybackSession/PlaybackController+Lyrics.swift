@@ -199,9 +199,8 @@ extension PlaybackController {
             lyrics = cached
             let total = lines.filter(LyricsAudioAligner.needsWords).count
             guard total > 0 else { lyricsAlignmentState = .complete; return }
-            let timed = zip(lines, cached).filter { pair in
-                LyricsAudioAligner.needsWords(pair.0) && !pair.1.words.isEmpty
-            }.count
+            // Not line against line: breaks were added where the song has them.
+            let timed = max(0, total - cached.filter(LyricsAudioAligner.needsWords).count)
             lyricsAlignedLocally = LyricsAudioAligner.Coverage(timed: timed, total: total)
             lyricsAlignmentState = timed == total ? .complete : .partial
             return

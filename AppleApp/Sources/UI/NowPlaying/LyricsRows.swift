@@ -192,12 +192,11 @@ struct LyricRow: Identifiable {
     let timed: Bool
     let secondVoice: Bool
     let rightToLeft: Bool
-    /// What the row shows while it is not being sung. The words joined when
-    /// there are words, so the line does not reflow as it starts.
+    /// What the row says, and shows when it has no words of its own to light.
     let leadText: String
     let backingText: String?
-    /// The same words with their timings attached, for the sweep. Built once
-    /// here: the frame clock only changes how they are drawn.
+    /// The same words with their timings attached. The row is drawn from these
+    /// sung or not, so nothing about its layout changes as it starts.
     let leadSwept: Text?
     let backingSwept: Text?
     let timeMs: Int64
@@ -286,15 +285,15 @@ final class PreparedLyrics {
     /// The words as one `Text`, each carrying its timing for the renderer.
     private static func swept(_ words: [LyricWord]) -> Text? {
         guard !words.isEmpty else { return nil }
-        var text = Text(verbatim: "")
+        // In one go: every row is drawn from this, and words put together two
+        // at a time are taken apart again as many levels deep.
+        var line = LocalizedStringKey.StringInterpolation(literalCapacity: words.count, interpolationCount: words.count)
         for (index, word) in words.enumerated() {
-            let piece = Text(verbatim: word.text)
-                .customAttribute(LyricWordTiming(startMs: word.startMs, endMs: word.endMs))
-            text = index == 0 ? piece
-                : LyricLetters.joined(words[index - 1].text, word.text) ? Text("\(text)\(piece)")
-                : Text("\(text) \(piece)")
+            if index > 0, !LyricLetters.joined(words[index - 1].text, word.text) { line.appendLiteral(" ") }
+            line.appendInterpolation(Text(verbatim: word.text)
+                .customAttribute(LyricWordTiming(startMs: word.startMs, endMs: word.endMs)))
         }
-        return text
+        return Text(LocalizedStringKey(stringInterpolation: line))
     }
 
     /// Which words stand inside brackets, those between the first and the last
@@ -516,6 +515,7 @@ struct LyricRowView: View, Equatable {
                     .fixedSize(horizontal: false, vertical: true)
                     .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
                     .padding(.top, 2)
+                    .opacity(look.alpha)
                     .transition(.opacity)
             }
         }
@@ -532,16 +532,18 @@ struct LyricRowView: View, Equatable {
         .onTapGesture(coordinateSpace: .named(LyricStyle.page), perform: onTap)
         .environment(\.layoutDirection, row.rightToLeft ? .rightToLeft : .leftToRight)
         .scaleEffect(look.scale, anchor: trailingSide ? .trailing : .leading)
-        .opacity(look.alpha)
         .blur(radius: look.blur)
         .offset(y: look.drop)
         .animation(look.settle(reduceMotion: reduceMotion), value: look)
     }
 
+    /// A line that is about to be swept is as dim as its unsung words will be,
+    /// so it changes from one to the other at once: any fade in between was two
+    /// brightnesses on top of each other.
     @ViewBuilder
     private func line(_ plain: String, swept: Text?, size: CGFloat, unsung: Double, glow: Bool) -> some View {
         Group {
-            if active, let swept {
+            if let swept {
                 SweptLine(text: swept, clock: clock, offsetMs: offsetMs, look: LyricSweepLook(
                     // Under Reduce Motion only the sweep stays: it is what
                     // says which word is being sung.
@@ -549,7 +551,7 @@ struct LyricRowView: View, Equatable {
                     glowAlpha: glow && !reduceMotion ? LyricStyle.glowAlpha : 0, glowRadius: LyricStyle.glowRadius,
                     feather: LyricStyle.wipeFeather, heldNoteMs: LyricStyle.heldNoteMs,
                     swells: glow && !reduceMotion
-                ))
+                ), lit: active, fills: !row.secondVoice && !row.rightToLeft)
             } else {
                 Text(verbatim: plain)
             }
@@ -559,6 +561,8 @@ struct LyricRowView: View, Equatable {
         .multilineTextAlignment(row.secondVoice ? .trailing : .leading)
         .lineSpacing(size * 0.06)
         .fixedSize(horizontal: false, vertical: true)
+        .opacity(look.alpha)
+        .animation(active && swept != nil ? nil : look.settle(reduceMotion: reduceMotion), value: look)
     }
 }
 

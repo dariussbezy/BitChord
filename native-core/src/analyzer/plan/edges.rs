@@ -46,7 +46,8 @@ pub(super) fn align_tempo_octave(outgoing_bpm: f64, incoming_bpm: f64) -> f64 {
 }
 
 /// Rate that brings the incoming tempo onto the outgoing one, or `None` when
-/// the stretch would be audible. Octave-aligned first.
+/// the stretch would be audible, or would play the incoming faster than it is.
+/// Octave-aligned first.
 pub(super) fn transparent_playback_rate(
     outgoing_bpm: f64,
     incoming_bpm: f64,
@@ -59,7 +60,7 @@ pub(super) fn transparent_playback_rate(
     let rate = outgoing_bpm / aligned;
     if (rate - 1.0).abs() < NEGLIGIBLE_STRETCH {
         Some(1.0)
-    } else if (rate - 1.0).abs() <= max_deviation {
+    } else if rate < 1.0 && 1.0 - rate <= max_deviation {
         Some(((rate * 10_000.0).round()) / 10_000.0)
     } else {
         None
@@ -79,11 +80,8 @@ pub(super) fn section_fade_cap(outgoing: &Analysis, incoming: &Analysis) -> Opti
     } else {
         return None;
     };
-    let audible = if incoming.audible_start_time.is_finite() && incoming.audible_start_time >= 0.0 {
-        incoming.audible_start_time
-    } else {
-        0.0
-    };
+    // The intro that is left to play under the outgoing: from the entry on.
+    let audible = incoming_entry(incoming).max(incoming.audible_start_time);
     let intro_end = if incoming.mix_in_time > audible + 1.0 {
         incoming.mix_in_time
     } else {

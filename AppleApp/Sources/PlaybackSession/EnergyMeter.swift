@@ -39,7 +39,7 @@ final class EnergyMeter {
             if isMain { return .interface }
             let name = name.lowercased()
             func has(_ parts: String...) -> Bool { parts.contains { name.contains($0) } }
-            if has("automix", "beat", "onnx", "espresso", "coreml") { return .analysis }
+            if has("automix", "beat", "onnx", "espresso", "coreml", "rten", "lyric") { return .analysis }
             if has("coremedia", "videotoolbox", "avfoundation") { return .video }
             if has("audio", "remoteio", "mixer", "native-core-output") { return .audio }
             if has("http", "nsurl", "cfnetwork", "cfsocket", "network") { return .network }

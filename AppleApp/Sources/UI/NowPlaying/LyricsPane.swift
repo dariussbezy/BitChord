@@ -13,7 +13,7 @@ import AppKit
 #endif
 
 struct LyricsPane: View {
-    /// The words as sung. A translation is drawn under them, never instead.
+    /// The words as sung. A romanization is drawn under them, never instead.
     var lines: [LyricLineDto]
     var loading: Bool
     /// The transport clock. Only the ticker and the line being sung read it,
@@ -33,9 +33,7 @@ struct LyricsPane: View {
     /// where it is most needed and previously unreachable.
     var onChooseSource: (() -> Void)? = nil
     var onSeek: ((Double) -> Void)? = nil
-    /// Absent where the caller has no track to translate, which is the case that
-    /// matters: an empty lyric has nothing to translate and offering the control
-    /// anyway is an invitation to a request that cannot succeed.
+    /// Absent where the caller has no track to romanize.
     var translator: LyricsTranslator?
     var trackId: String = ""
     /// The listener's timing correction, in milliseconds. See [LyricsOffsetBridge].
@@ -149,7 +147,9 @@ struct LyricsPane: View {
             ? LyricStyle.falloffBlur[min(distance, LyricStyle.falloffBlur.count - 1)]
             : 0
         return LyricRowLook(
-            alpha: falloff[min(distance, falloff.count - 1)],
+            // Through a break nothing is sung: the line before it and the one
+            // it leads up to both stand back for the dots.
+            alpha: falloff[min(max(distance, 1), falloff.count - 1)],
             blur: blur,
             scale: LyricStyle.inactiveScale,
             step: step
@@ -274,7 +274,7 @@ struct LyricsPane: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    if alignmentState != .idle, let message = alignmentState.message {
+                    if alignmentState.asksForListener, let message = alignmentState.message {
                         HStack(spacing: 10) {
                             Text(message)
                                 .font(.caption.weight(.medium))
@@ -428,9 +428,20 @@ struct LyricsPane: View {
         }
     }
 
+    /// The chosen version, line for line with the lyric on the page. The song
+    /// may have been given its breaks since the version was made: those are not
+    /// words, so the words still pair up.
+    private var versions: [LyricLineDto]? {
+        guard let made = translator?.translatedLines else { return nil }
+        if made.count == lines.count { return made }
+        var words = made.filter { !$0.isGap }[...]
+        guard words.count == lines.filter({ !$0.isGap }).count else { return nil }
+        return lines.map { $0.isGap ? $0 : words.removeFirst() }
+    }
+
     /// The chosen version's words by line, leaving out lines it did not change.
     private var subLines: [Int: String]? {
-        guard let versions = translator?.translatedLines, versions.count == lines.count else { return nil }
+        guard let versions else { return nil }
         var out: [Int: String] = [:]
         for (index, version) in versions.enumerated() {
             let text = version.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -439,7 +450,7 @@ struct LyricsPane: View {
         return out
     }
 
-    /// Where the words came from, or what a translation is doing. Tapping it
+    /// Where the words came from, or what a romanization is doing. Tapping it
     /// opens the source picker.
     private func statusRow(_ text: String, action: (() -> Void)?) -> some View {
         Button { action?() } label: {
@@ -458,8 +469,8 @@ struct LyricsPane: View {
         .padding(.vertical, 4)
     }
 
-    /// Romanize at one corner, translate at the other, over the words so they
-    /// cost the page no line. They come and go with the player's controls.
+    /// Romanize, over the words so it costs the page no line. It comes and goes
+    /// with the player's controls.
     @ViewBuilder
     private var versionButtons: some View {
         if let translator {
@@ -618,7 +629,7 @@ struct LyricsPane: View {
             selectedIndices: sorted,
             lines: lines,
             originalLines: lines,
-            translatedLines: translator?.translatedLines,
+            translatedLines: versions,
             startOffsetSeconds: startOffset
         ) else { return }
 
@@ -652,7 +663,7 @@ struct LyricsPane: View {
     /// LyricsShare.kt:249). The line quoted is the original and the translation
     /// travels as its sub-line, the way the pane draws them.
     private var pickedCardLines: [LyricShareCard.Line] {
-        let subLines = translator?.translatedLines
+        let subLines = versions
         let subbed = subLines?.count == lines.count
         var out: [LyricShareCard.Line] = []
         var previous = -1

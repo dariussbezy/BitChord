@@ -19,7 +19,7 @@ use super::{
     AUTO_TRANSITION_MAX_BEATS, AUTO_TRANSITION_MAX_SECONDS, BED_GAIN_DB,
     DEFAULT_BASS_SWAP_FRACTION, FILTER_SWEEP, LONG_BLEND_BEATS, LONG_BLEND_SECONDS,
     MAX_BEATMATCH_STRETCH, MAX_DISCARDED_MUSIC_SECONDS, MIN_CLEARANCE_SECONDS,
-    MIN_SMART_DURATION_SECONDS, POST_BLEND_GLIDE_BEATS,
+    MAX_LOOPMIX_STRETCH, MIN_SMART_DURATION_SECONDS, POST_BLEND_GLIDE_BEATS,
 };
 use crate::mixer::{
     LoopMixCheck, LoopMixPick, LoopMixPlan, TransitionPlan, TransitionStyle, MAX_DUCK_DEPTH,
@@ -315,7 +315,11 @@ pub(super) fn loopmix_plan(
     if in_end <= 0.0 {
         return None;
     }
-    let in_pick = loopmix_first_clean(incoming, 0.0, in_end, false)?;
+    let in_pick = loopmix_first_clean(incoming, incoming_entry(incoming), in_end, false)?;
+    // Deeper than the mixer opens a track, it would start from 0 instead.
+    if in_pick.loop_start > crate::mixer::max_mix_in_depth(in_duration) {
+        return None;
+    }
 
     let out_beat = (out_pick.loop_end - out_pick.loop_start) / (out_pick.bars * 4) as f64;
     let in_beat = (in_pick.loop_end - in_pick.loop_start) / (in_pick.bars * 4) as f64;
@@ -335,6 +339,8 @@ pub(super) fn loopmix_plan(
         .copied()
         .unwrap_or(1.0);
     let target = in_bpm / fold;
+    // The incoming plays at `out_bpm / target` until the ramp takes it home.
+    transparent_playback_rate(out_bpm, target, MAX_LOOPMIX_STRETCH)?;
     let ramp_bars = ((target - out_bpm).abs() / LOOPMIX_MAX_BPM_PER_BAR)
         .ceil()
         .max(LOOPMIX_MIN_RAMP_BARS as f64)
@@ -462,11 +468,15 @@ pub(super) fn plan_from_with_phrase_bars(
     // DjAssisted used to warp up to ±10% on the 0.9–1.1 band — that is the
     // Apple failure mode (tempo morph that draws attention to itself). A weak
     // grid keeps unity rate and lets the filter ride mask the gap instead.
-    let playback_rate = if matches!(tier, Tier::Beatmatched) {
-        transparent_playback_rate(out_bpm, in_bpm, MAX_BEATMATCH_STRETCH).unwrap_or(1.0)
+    let matched_rate = if matches!(tier, Tier::Beatmatched) {
+        transparent_playback_rate(out_bpm, in_bpm, MAX_BEATMATCH_STRETCH)
     } else {
-        1.0
+        None
     };
+    let playback_rate = matched_rate.unwrap_or(1.0);
+    // Trusted beats that would only meet by speeding the incoming up, or by
+    // slowing it too far, drift apart: that pair is kept short and filtered.
+    let drifting = matches!(tier, Tier::Beatmatched) && matched_rate.is_none();
     // The whole-track vocal probability cannot answer "does this handover put
     // two singers together": it sits at 0.82–0.86 on all thirteen corpus
     // tracks, sung or not. The windows the handover actually covers do
@@ -491,6 +501,8 @@ pub(super) fn plan_from_with_phrase_bars(
     }
     let overlap_beats = if long {
         LONG_BLEND_BEATS as f64
+    } else if drifting {
+        8.0
     } else if !vocal_conflict && ((1.0 - ratio).abs() > 0.07 || key_distance.is_some_and(|d| d > 4))
     {
         16.0
@@ -573,7 +585,7 @@ pub(super) fn plan_from_with_phrase_bars(
     // ear never hears a chipmunk or a slow-mo vocal.
     let beatmatched_blend = matches!(tier, Tier::Beatmatched)
         && same_beat
-        && (playback_rate - 1.0).abs() <= MAX_BEATMATCH_STRETCH + 1e-6;
+        && matched_rate.is_some();
 
     let (transition_start, fade_seconds) = if beatmatched_blend && beat_seconds > 0.0 {
         let intro_span = handoff / playback_rate.max(0.8);
@@ -707,7 +719,7 @@ pub(super) fn plan_from_with_phrase_bars(
         style,
         bass_swap: true,
         bass_swap_fraction,
-        filter_sweep: if same_beat { 0.0 } else { FILTER_SWEEP },
+        filter_sweep: if same_beat && !drifting { 0.0 } else { FILTER_SWEEP },
         vocal_overlap,
         fade_seconds,
         outgoing_hold_seconds: 0.0,

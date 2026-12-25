@@ -82,7 +82,8 @@ enum LyricsAudioAligner {
         // time words they can transcribe, in the languages Apple ships.
         if LyricModelFile.compiled != nil {
             let fitted = await LyricFitter.fit(
-                lines, song: song, durationSeconds: durationSeconds, from: playhead(), soon: true, decode: decode, early: onUpdate
+                lines, song: song, durationSeconds: durationSeconds, from: playhead(), soon: true, decode: decode,
+                playhead: playhead, early: onUpdate
             )
             guard !Task.isCancelled else { return none }
             if let fitted {

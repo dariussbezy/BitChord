@@ -74,7 +74,9 @@ pub(super) fn plan_wsola_transition(
     let overlap_end_target =
         MIN_CLEARANCE_SECONDS.max(unshifted_overlap_end - outgoing_arrangement_overlap);
 
-    let audible_start = audible_start_of(incoming);
+    let entry = incoming_entry(incoming);
+    // The intro there is to blend under starts where playback does.
+    let audible_start = audible_start_of(incoming).max(entry);
     let available_fade_beats =
         (incoming_drop_time - audible_start).max(0.0) / incoming_beat_seconds;
     let capped_by_overlap = ((max_seconds / incoming_beat_seconds).floor() as usize / 4) * 4;
@@ -121,7 +123,6 @@ pub(super) fn plan_wsola_transition(
         return None;
     }
     let incoming_handoff_time = requested_incoming_handoff.min(max_incoming_handoff);
-    let entry = incoming_entry(incoming);
     let incoming_cue_time = cue_for(entry, incoming_handoff_time, overlap_seconds, stretch_ratio);
     if incoming_cue_time < audible_start - 0.5 {
         return None;

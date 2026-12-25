@@ -1,11 +1,14 @@
 //! The incoming's entry and handoff, and the transition window they realise.
 
 use super::analysis::Analysis;
+use super::choose::energy_between;
 use super::edges::{content_end_of, final_chord_attack};
+use super::technique::loud_reference;
 use super::vocal_overlap::nearest_value;
 use super::{
-    audio_analysis, MAX_BPM, MAX_CUE_BEATS, MAX_CUE_FRACTION, MAX_CUE_SECONDS, MIN_BPM,
-    MIX_IN_END_MARGIN_SECONDS,
+    audio_analysis, LEAD_IN_BARS, MAX_BPM, MAX_CUE_BEATS, MAX_CUE_FRACTION, MAX_CUE_SECONDS,
+    MAX_INTRO_SKIP_SECONDS, MAX_LEAD_IN_SECONDS, MIN_BPM, MIN_INTRO_SKIP_SECONDS,
+    MIN_LEAD_IN_SECONDS, MIX_IN_END_MARGIN_SECONDS, SHORT_LEAD_IN_BARS, UNSUNG_THRESHOLD,
 };
 use crate::mixer::TransitionPlan;
 
@@ -67,14 +70,127 @@ pub(super) fn record_transition_edges(
     });
 }
 
-/// Where playback of the incoming track starts: the earliest point it makes
-/// sound, snapped to a downbeat, and bounded so a mix-in cannot skip the front
-/// of the record.
+/// Where playback of the incoming track starts.
+///
+/// Usually the top: the earliest point it makes sound, on a downbeat. A record
+/// with a long unsung intro is entered later, a phrase before the voice or the
+/// beat arrives ([`intro_lead_in`]), which is how a DJ brings it in.
 ///
 /// This is not the drop. The drop is [`incoming_handoff`]; playback begins
 /// `overlap` before that, and [`cue_for`] keeps the result within eight
 /// seconds of this entry.
 pub(super) fn incoming_entry(analysis: &Analysis) -> f64 {
+    let top = top_of_record(analysis);
+    intro_lead_in(analysis, top).unwrap_or(top)
+}
+
+/// The phrase that leads into the first thing that happens in the record: its
+/// first sung line, or the point a quiet intro reaches full strength. `None`
+/// leaves the entry at the top, which is the answer for every record without
+/// the evidence: no bars, no vocal mask, an intro already short enough, or a
+/// voice that is there from the start.
+///
+/// Only an intro nobody sings in is ever skipped.
+fn intro_lead_in(analysis: &Analysis, top: f64) -> Option<f64> {
+    let beat = beat_seconds_of(analysis);
+    let mask = &analysis.vocal_activity_mask;
+    if beat <= 0.0 || mask.is_empty() || mask.len() != analysis.energy_curve.len() {
+        return None;
+    }
+    let limit = MAX_INTRO_SKIP_SECONDS.min(crate::mixer::max_mix_in_depth(analysis.duration));
+    let voice = first_sung(analysis, top);
+    let strength = reaches_strength(analysis, top, 4.0 * beat);
+    let arrival = match (voice, strength) {
+        (Some(voice), Some(strength)) => voice.min(strength),
+        (Some(voice), None) => voice,
+        // An unsung record's own arrival is the only thing to lead into.
+        (None, Some(strength)) => strength,
+        (None, None) => return None,
+    };
+    let bars: Vec<f64> = analysis
+        .downbeats
+        .iter()
+        .copied()
+        .filter(|time| time.is_finite() && *time >= top - 1e-3)
+        .collect();
+    // The bar the arrival belongs to: a voice comes in on a pickup, a little
+    // ahead of its bar line, as often as on it.
+    let landing = bars
+        .iter()
+        .rposition(|time| *time <= arrival + 1.5 * beat)?;
+    let loud = loud_reference(analysis)?;
+    let strongest_lead = [LEAD_IN_BARS, SHORT_LEAD_IN_BARS]
+        .into_iter()
+        .filter(|lead| *lead == SHORT_LEAD_IN_BARS || *lead as f64 * 4.0 * beat <= MAX_LEAD_IN_SECONDS)
+        .filter_map(|lead| {
+            // Whole phrases further back still lead in, when this one is
+            // deeper than a mix-in may start.
+            (lead..=landing)
+                .step_by(SHORT_LEAD_IN_BARS)
+                .map(|back| bars[landing - back])
+                .find(|time| *time <= limit && arrival - *time >= MIN_LEAD_IN_SECONDS)
+        })
+        .find(|time| {
+            energy_between(analysis, *time, *time + 8.0 * beat)
+                .is_some_and(|energy| energy >= loud * 0.25)
+        })?;
+    (strongest_lead - top >= MIN_INTRO_SKIP_SECONDS).then_some(strongest_lead)
+}
+
+/// The first point somebody may be singing at or after `from`.
+fn first_sung(analysis: &Analysis, from: f64) -> Option<f64> {
+    let mut held: Option<f64> = None;
+    for (point, value) in analysis
+        .energy_curve
+        .iter()
+        .zip(&analysis.vocal_activity_mask)
+    {
+        if !point.time.is_finite() || point.time < from {
+            continue;
+        }
+        if value.is_finite() && *value < UNSUNG_THRESHOLD {
+            held = None;
+        } else if let Some(start) = held {
+            return Some(start);
+        } else {
+            held = Some(point.time);
+        }
+    }
+    None
+}
+
+/// Where an intro that starts well under the record's level reaches it, or
+/// `None` when the record is at strength from the top.
+fn reaches_strength(analysis: &Analysis, top: f64, bar: f64) -> Option<f64> {
+    let strong = loud_reference(analysis)? * 0.707;
+    if energy_between(analysis, top, top + 2.0 * bar)? >= strong {
+        return None;
+    }
+    analysis
+        .downbeats
+        .iter()
+        .copied()
+        .filter(|time| time.is_finite() && *time > top)
+        .find(|time| {
+            // From its first bar, and held into the next.
+            [bar, 2.0 * bar]
+                .into_iter()
+                .all(|span| energy_between(analysis, *time, time + span).is_some_and(|e| e >= strong))
+        })
+}
+
+/// Keeps the finished plan's cue where the mixer will open the track: past that
+/// depth it would start the record from 0 instead.
+pub(super) fn bound_cue(incoming: &Analysis, plan: &mut TransitionPlan) {
+    let depth = crate::mixer::max_mix_in_depth(incoming.duration);
+    if plan.cue_seconds > depth {
+        plan.cue_seconds = incoming_entry(incoming).min(depth);
+    }
+}
+
+/// The earliest point the record makes sound, snapped to a downbeat, and
+/// bounded so a mix-in cannot skip the front of the record.
+fn top_of_record(analysis: &Analysis) -> f64 {
     let duration = analysis.duration;
     let beat_seconds = beat_seconds_of(analysis);
     let grid = beat_seconds > 0.0

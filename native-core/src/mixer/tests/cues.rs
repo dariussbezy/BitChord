@@ -34,16 +34,15 @@ fn a_planned_mix_in_cannot_reach_past_the_depth_bound() {
     };
     assert_eq!(bound_mix_in_depth(6.0, &legal, 210.0), 6.0);
     assert_eq!(bound_mix_in_depth(7.5, &legal, 210.0), 7.5);
+    // The phrase before the voice, past a long intro.
+    assert_eq!(bound_mix_in_depth(22.0, &planned_at(22.0), 210.0), 22.0);
     // The fraction is a floor for short material, not a ceiling for long:
-    // eight seconds is a fifth of a one-minute clip and nothing at all in a
+    // twelve seconds is a fifth of a one-minute clip and very little of a
     // four-minute song.
-    let eight = TransitionPlan {
-        cue_seconds: 8.0,
-        ..TransitionPlan::default()
-    };
-    assert_eq!(bound_mix_in_depth(8.0, &eight, 240.0), 8.0);
-    assert_eq!(bound_mix_in_depth(8.0, &eight, 60.0), 0.0);
-    assert_eq!(bound_mix_in_depth(3.5, &eight, 60.0), 3.5);
+    let twelve = planned_at(12.0);
+    assert_eq!(bound_mix_in_depth(12.0, &twelve, 240.0), 12.0);
+    assert_eq!(bound_mix_in_depth(12.0, &twelve, 60.0), 0.0);
+    assert_eq!(bound_mix_in_depth(3.5, &twelve, 60.0), 3.5);
 }
 
 /// ...and a resume seek is none of its business.

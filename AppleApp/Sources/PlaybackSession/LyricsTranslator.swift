@@ -127,12 +127,6 @@ final class LyricsTranslator {
         }
     }
 
-    /// Translates again, into the language just chosen.
-    func languageChanged(trackId: String, lines: [LyricLineDto]) {
-        reset()
-        toggle(.translate, trackId: trackId, lines: lines)
-    }
-
     private func set(_ mode: Mode, _ version: Version) {
         if mode == .translate { translation = version } else { romanization = version }
     }

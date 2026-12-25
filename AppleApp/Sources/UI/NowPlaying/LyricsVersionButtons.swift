@@ -1,17 +1,14 @@
 import SwiftUI
 import BitChordShared
 
-/// Translate, at a foot corner of the lyrics, and romanize at the other when
-/// the words are in a script that has a romanization.
-///
-/// The first tap fetches a version and shows it under the original words; the
-/// next hides it. Holding the translate button picks the language.
+/// Romanize, at a foot corner of the lyrics, when the words are in a script
+/// that has a romanization. The first tap fetches it and shows it under the
+/// original words; the next hides it.
 struct LyricsVersionButtons: View {
     let translator: LyricsTranslator
     let trackId: String
-    /// Empty while there is nothing to translate.
+    /// Empty while there is nothing to romanize.
     let lines: [LyricLineDto]
-    @State private var choosingLanguage = false
     @State private var romanizable = false
 
     var body: some View {
@@ -21,21 +18,11 @@ struct LyricsVersionButtons: View {
                     .transition(.opacity)
             }
             Spacer()
-            button(.translate, symbol: "translate", label: String(localized: "Translate Lyrics"))
-                .contextMenu {
-                    Button("Choose Language…", systemImage: "character.bubble") { choosingLanguage = true }
-                }
-                .accessibilityAction(named: "Choose Language") { choosingLanguage = true }
         }
         .padding(.horizontal, 6)
         .disabled(lines.isEmpty)
         .task(id: WordsKey(track: trackId, count: lines.count)) {
             romanizable = translator.canRomanize(lines: lines)
-        }
-        .sheet(isPresented: $choosingLanguage) {
-            LyricsLanguageSheet(translator: translator) {
-                translator.languageChanged(trackId: trackId, lines: lines)
-            }
         }
     }
 
@@ -74,7 +61,7 @@ struct LyricsVersionButtons: View {
         }
         .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.2), value: on)
-        .accessibilityLabel(on ? (mode == .translate ? String(localized: "Hide Translation") : String(localized: "Hide Romanization")) : label)
+        .accessibilityLabel(on ? String(localized: "Hide Romanization") : label)
         .accessibilityAddTraits(on ? .isSelected : [])
         .help(label)
     }

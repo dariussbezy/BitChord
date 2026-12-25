@@ -712,4 +712,16 @@ pub struct LyricFitRec {
     /// backwards: near zero for another song's lyric. Absent when enough lines
     /// were heard at their own times for there to be no doubt.
     pub gain: Option<f32>,
+    /// The same as `offset_ms`, line by line: a recording cut differently half
+    /// way through runs later by one amount before the cut and another after.
+    pub line_offsets_ms: Vec<i64>,
+    /// Where nobody sings between one line and the next, for long enough to
+    /// say so.
+    pub rests: Vec<LyricRestRec>,
+}
+
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct LyricRestRec {
+    pub start_ms: i64,
+    pub end_ms: i64,
 }

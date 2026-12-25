@@ -15,7 +15,11 @@
 //! 2. Guided, each line kept near its own time after that correction, so a
 //!    repeated chorus cannot be taken for the next one. Line times that do not
 //!    belong to this recording are recognised by how badly they fit, and the
-//!    free path stands.
+//!    free path stands. Where part of the song runs by another amount (a cut
+//!    or an added break), or one line's time is simply wrong, the lines
+//!    concerned are given the time the free path heard them at, and the guided
+//!    path is taken again. It is kept only when those lines are then clearly
+//!    better heard.
 
 /// How much less likely silence is made. The model was trained on speech and
 /// calls most singing over a band silence; it still ranks the letters well.
@@ -43,6 +47,22 @@ const NEVER: f32 = -1e9;
 const TAIL_MS: i64 = 260;
 /// A pause at least this long separates a word from the next.
 const PAUSE_MS: i64 = 700;
+/// How many lines around one say how far off its part of the song is.
+const NEIGHBOURS: usize = 9;
+/// The furthest one line by itself is moved from where its neighbours put it.
+const STRAY_MS: i64 = 6_000;
+/// A line heard at least this well, per letter, was sung where it was heard.
+const PLAIN: f32 = -2.5;
+/// Lines given another time must be better heard by this much, per letter.
+const BETTER: f32 = 1.0;
+/// Below this, per letter, a word was not heard where it was put.
+const FAINT: f32 = -5.0;
+/// How long a letter lasts when the song does not say.
+const LETTER_MS: f64 = 90.0;
+/// A break nobody sings in is worth showing from this length.
+const REST_MS: i64 = 5_000;
+/// A last note rings on past its letter.
+const RING_MS: i64 = 800;
 
 /// The model's output for one song. Column 0 is silence, column 1 the gap
 /// between words, the rest the letters the lyric uses.
@@ -86,6 +106,10 @@ pub struct Fit {
     /// spelled backwards. Near zero, they are not the words being sung. None
     /// when the line times already show that they are, or nobody sings.
     pub gain: Option<f32>,
+    /// `offset_ms` for each line, which differs where the recording was cut.
+    pub line_offsets_ms: Vec<i64>,
+    /// The breaks between lines in which nobody is heard, from and until.
+    pub rests: Vec<(i64, i64)>,
 }
 
 #[derive(Clone, Copy)]
@@ -124,10 +148,29 @@ pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> {
         .map_or((0, 0.0), |path| shared_offset(path, &steps, lyric, frame_ms));
 
     let timed = lyric.line_starts_ms.iter().filter(|&&t| t >= 0).count();
+    let mut line_offsets_ms = vec![offset_ms; lyric.line_starts_ms.len()];
     let mut chosen: Option<(Path, bool)> = None;
     if timed * 2 > lyric.line_starts_ms.len() && (free.is_none() || support >= MIN_SUPPORT) {
-        let windows = windows(&lyric.line_starts_ms, offset_ms, frame_ms, frames);
-        if let Some(path) = best_path(&scores, columns, frames, &steps, Some(&windows)) {
+        let guide = |offsets: &[i64]| {
+            let windows = windows(&lyric.line_starts_ms, offsets, frame_ms, frames);
+            best_path(&scores, columns, frames, &steps, Some(&windows))
+        };
+        let mut guided = guide(&line_offsets_ms);
+        if let Some(free) = &free {
+            let moved = line_offsets(free, &steps, lyric, frame_ms, offset_ms);
+            let changed = steps.iter()
+                .filter(|s| s.word.is_some() && moved[s.line as usize] != offset_ms)
+                .count() as f32;
+            if changed > 0.0 {
+                if let Some(path) = guide(&moved) {
+                    if guided.as_ref().map_or(true, |g| path.score - g.score >= BETTER * changed) {
+                        line_offsets_ms = moved;
+                        guided = Some(path);
+                    }
+                }
+            }
+        }
+        if let Some(path) = guided {
             let believed = free.as_ref()
                 .map_or(true, |f| (f.score - path.score) / letters <= GUIDE_COST);
             if believed { chosen = Some((path, true)) }
@@ -145,8 +188,12 @@ pub fn fit(emissions: &Emissions, lyric: &Lyric) -> Option<Fit> {
         _ => None,
     };
     let (path, guided) = match chosen { Some(found) => found, None => (free?, false) };
+    let words = word_times(&path, &steps, lyric.word_lines.len(), &lyric.word_lines, frame_ms);
+    let rests = rests(&words, &lyric.word_lines, &scores, columns, frame_ms);
     Some(Fit {
-        words: word_times(&path, &steps, lyric.word_lines.len(), &lyric.word_lines, frame_ms),
+        words,
+        line_offsets_ms,
+        rests,
         offset_ms,
         support,
         guided,
@@ -313,24 +360,71 @@ fn best_path(scores: &[f32], columns: usize, frames: usize, steps: &[Step], wind
     Some(Path { spans, score })
 }
 
-/// The difference most line starts share, and how many share it.
-fn shared_offset(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64) -> (i64, f32) {
+/// How far from its given time each line was heard; None for one with no time
+/// or too far off to be the same edition.
+fn differences(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64) -> Vec<Option<i64>> {
     let mut seen = vec![false; lyric.line_starts_ms.len()];
-    let mut differences: Vec<i64> = Vec::new();
-    let mut lines = 0;
+    let mut out = vec![None; lyric.line_starts_ms.len()];
     for (step, span) in steps.iter().zip(&path.spans) {
         let line = step.line as usize;
         if seen[line] || step.word.is_none() { continue }
         seen[line] = true;
         let given = lyric.line_starts_ms[line];
         if given < 0 { continue }
-        lines += 1;
-        if let Some(span) = span {
-            let difference = (span.0 as f64 * frame_ms) as i64 - given;
-            if difference.abs() <= MAX_OFFSET_MS { differences.push(difference) }
+        out[line] = span.map(|span| (span.0 as f64 * frame_ms) as i64 - given)
+            .filter(|difference| difference.abs() <= MAX_OFFSET_MS);
+    }
+    out
+}
+
+/// The difference most line starts share, and how many share it.
+fn shared_offset(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64) -> (i64, f32) {
+    let mut sung = vec![false; lyric.line_starts_ms.len()];
+    for step in steps { sung[step.line as usize] |= step.word.is_some() }
+    let lines = sung.iter().zip(&lyric.line_starts_ms).filter(|(sung, &t)| **sung && t >= 0).count();
+    let differences: Vec<i64> = differences(path, steps, lyric, frame_ms).into_iter().flatten().collect();
+    if differences.is_empty() { return (0, 0.0) }
+    let (middle, held) = densest(differences);
+    (middle, held as f32 / lines as f32)
+}
+
+/// How far off each line's part of the song is: by what its neighbours agree
+/// on when that is not what the whole song does, or by what the line itself was
+/// plainly heard at when its own time is the one that is wrong.
+fn line_offsets(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64, offset: i64) -> Vec<i64> {
+    let differences = differences(path, steps, lyric, frame_ms);
+    let known: Vec<(usize, i64)> = differences.iter().enumerate().filter_map(|(line, d)| Some((line, (*d)?))).collect();
+    let mut out: Vec<i64> = (0..differences.len()).map(|line| {
+        if known.len() < NEIGHBOURS { return offset }
+        let at = known.partition_point(|&(l, _)| l < line);
+        let from = at.saturating_sub(NEIGHBOURS / 2).min(known.len() - NEIGHBOURS);
+        let around: Vec<i64> = known[from..from + NEIGHBOURS].iter().map(|k| k.1).collect();
+        let (middle, held) = densest(around);
+        if held * 10 >= NEIGHBOURS * 7 && (middle - offset).abs() > AGREE_MS { middle } else { offset }
+    }).collect();
+    let mut heard = vec![(0.0f32, 0u32); differences.len()];
+    for (step, span) in steps.iter().zip(&path.spans) {
+        if let (Some(_), Some(span)) = (step.word, span) {
+            let line = &mut heard[step.line as usize];
+            line.0 += span.2;
+            line.1 += 1;
         }
     }
-    if differences.is_empty() { return (0, 0.0) }
+    for (line, difference) in differences.iter().enumerate() {
+        let Some(difference) = *difference else { continue };
+        let by = (difference - out[line]).abs();
+        // Short of the slack a line is free to be sung where it is anyway.
+        if (SLACK_MS * 3 / 4..=STRAY_MS).contains(&by) && heard[line].1 >= 6
+            && heard[line].0 / heard[line].1 as f32 >= PLAIN
+        {
+            out[line] = difference;
+        }
+    }
+    out
+}
+
+/// The middle of the densest stretch of differences, and how many it holds.
+fn densest(mut differences: Vec<i64>) -> (i64, usize) {
     differences.sort_unstable();
     // The densest stretch of differences, then its middle.
     let (mut best, mut start) = ((0, 0), 0);
@@ -343,31 +437,32 @@ fn shared_offset(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64) -> (
             best = (start, end + 1);
         }
     }
-    (differences[(best.0 + best.1 - 1) / 2], (best.1 - best.0) as f32 / lines as f32)
+    (differences[(best.0 + best.1 - 1) / 2], best.1 - best.0)
 }
 
 /// Where each line may be sung, in frames, never going backwards.
-fn windows(starts: &[i64], offset: i64, frame_ms: f64, frames: usize) -> Vec<(usize, usize)> {
+fn windows(given: &[i64], offsets: &[i64], frame_ms: f64, frames: usize) -> Vec<(usize, usize)> {
+    // In this recording's time; a line may have started before it does.
+    let starts: Vec<Option<i64>> = given.iter().zip(offsets)
+        .map(|(&start, offset)| (start >= 0).then_some(start + offset))
+        .collect();
     let count = starts.len();
     let to_frame = |ms: i64| ((ms.max(0) as f64 / frame_ms) as usize).min(frames);
     let mut out = vec![(0, frames); count];
     let mut opened = 0;
     for line in 0..count {
-        if starts[line] >= 0 { opened = opened.max(to_frame(starts[line] + offset - SLACK_MS)) }
+        if let Some(start) = starts[line] { opened = opened.max(to_frame(start - SLACK_MS)) }
         out[line].0 = opened;
     }
     let mut closes = frames;
     for line in (0..count).rev() {
-        let next = starts[line + 1..].iter().copied().find(|&t| t >= 0);
-        if starts[line] >= 0 {
+        let next = starts[line + 1..].iter().copied().find_map(|t| t);
+        if let Some(start) = starts[line] {
             // Two lines may share a start (a second voice); each still needs room.
-            let end = match next {
-                Some(next) => next.max(starts[line]),
-                None => starts[line] + LAST_LINE_MS,
-            };
-            closes = closes.min(to_frame(end + offset + SLACK_MS));
+            let end = next.map_or(start + LAST_LINE_MS, |next| next.max(start));
+            closes = closes.min(to_frame(end + SLACK_MS));
         } else if let Some(next) = next {
-            closes = closes.min(to_frame(next + offset + SLACK_MS));
+            closes = closes.min(to_frame(next + SLACK_MS));
         }
         out[line].1 = closes;
     }
@@ -392,6 +487,8 @@ fn word_times(path: &Path, steps: &[Step], count: usize, lines: &[u32], frame_ms
         },
         None => WordTime { start_ms: -1, end_ms: -1, confidence: f32::NAN },
     }).collect();
+    let sizes: Vec<u32> = spans.iter().map(|span| span.map_or(0, |s| s.3)).collect();
+    settle_faint(&mut out, &sizes, lines);
 
     // The model marks a letter where it begins, so a held note's end is not in
     // it. A word lasts until the next one unless a pause comes between.
@@ -432,6 +529,123 @@ fn word_times(path: &Path, steps: &[Step], count: usize, lines: &[u32], frame_ms
             out[word].start_ms = from + (until - from) * step as i64 / room;
             out[word].end_ms = (from + (until - from) * (step as i64 + 1) / room).max(out[word].start_ms + 1);
         }
+    }
+    out
+}
+
+/// Moves words that were not heard to where the words around them leave them.
+///
+/// A word drowned by the band still has to be put somewhere, and the best place
+/// for letters nobody can hear is as good as any: often seconds late, with the
+/// line standing still until then, or bunched up against the next word. The
+/// words either side that were heard say better where it belongs.
+fn settle_faint(words: &mut [WordTime], sizes: &[u32], lines: &[u32]) {
+    let faint: Vec<bool> = {
+        let mut out = vec![false; words.len()];
+        let mut from = 0;
+        for line in lines.chunk_by(|a, b| a == b) {
+            let range = from..from + line.len();
+            from = range.end;
+            let mut heard: Vec<f32> = words[range.clone()].iter().map(|w| w.confidence).filter(|c| !c.is_nan()).collect();
+            if heard.is_empty() { continue }
+            heard.sort_by(f32::total_cmp);
+            // Beside the rest of its line: a whole line sung under a wall of
+            // guitars scores low and is still where it was heard.
+            let limit = FAINT.min(heard[heard.len() / 2] - 3.0);
+            for word in range { out[word] = words[word].start_ms >= 0 && words[word].confidence < limit }
+        }
+        out
+    };
+    let mut paces: Vec<f64> = (1..words.len())
+        .filter(|&w| lines[w] == lines[w - 1] && sizes[w - 1] > 0 && sizes[w] > 0 && !faint[w] && !faint[w - 1])
+        .map(|w| (words[w].start_ms - words[w - 1].start_ms) as f64 / sizes[w - 1] as f64)
+        .collect();
+    paces.sort_by(f64::total_cmp);
+    let pace = paces.get(paces.len() / 2).copied().unwrap_or(LETTER_MS).clamp(40.0, 250.0);
+
+    let mut index = 0;
+    while index < words.len() {
+        if !faint[index] { index += 1; continue }
+        let first = index;
+        while index < words.len() && faint[index] && lines[index] == lines[first] { index += 1 }
+        let heard = |w: usize| lines[w] == lines[first] && words[w].start_ms >= 0 && !faint[w];
+        let before = first.checked_sub(1).filter(|&w| heard(w));
+        let after = Some(index).filter(|&w| w < words.len() && heard(w));
+        let letters: u32 = sizes[first..index].iter().sum();
+        let own = letters as f64 * pace;
+        let (mut at, each) = match (before, after) {
+            (Some(b), Some(a)) => {
+                let from = words[b].start_ms as f64;
+                let each = (words[a].start_ms as f64 - from) / (letters + sizes[b]) as f64;
+                // Too much time to share out: there is a pause in it, and
+                // nothing to say on which side of these words.
+                if each > 3.0 * pace { continue }
+                (from + each * sizes[b] as f64, each)
+            }
+            (None, Some(a)) => {
+                let until = words[a].start_ms as f64;
+                if until - words[first].start_ms as f64 <= 2.0 * own { continue }
+                ((until - own).max(0.0), pace)
+            }
+            (Some(b), None) => {
+                let from = words[b].start_ms as f64 + sizes[b] as f64 * pace;
+                if words[index - 1].end_ms as f64 - from <= 2.0 * own { continue }
+                (from.max(words[b].end_ms as f64), pace)
+            }
+            (None, None) => continue,
+        };
+        for word in first..index {
+            let until = at + each * sizes[word] as f64;
+            words[word].start_ms = at as i64;
+            words[word].end_ms = until as i64;
+            at = until;
+        }
+    }
+}
+
+/// The breaks between one line and the next where nobody is heard. A note held
+/// past the last word, or voices the lyric does not write down, are heard as
+/// letters that stand out, and end or shorten a break.
+fn rests(words: &[WordTime], lines: &[u32], scores: &[f32], columns: usize, frame_ms: f64) -> Vec<(i64, i64)> {
+    let voiced: Vec<bool> = scores.chunks_exact(columns)
+        .map(|row| (2..columns).any(|c| row[c] > row[0] && row[c] >= row[1]))
+        .collect();
+    let second = ((1_000.0 / frame_ms) as usize).max(1);
+    // One letter by itself is a drum; three within a second are a voice.
+    let mut marks: Vec<usize> = Vec::new();
+    let at: Vec<usize> = (0..voiced.len()).filter(|&f| voiced[f]).collect();
+    for three in at.windows(3) {
+        if three[2] - three[0] <= second { marks.extend_from_slice(three) }
+    }
+    marks.dedup();
+    let sung = |line: &[WordTime]| {
+        let heard: Vec<f32> = line.iter().map(|w| w.confidence).filter(|c| !c.is_nan()).collect();
+        !heard.is_empty() && heard.iter().sum::<f32>() / heard.len() as f32 >= FAINT
+    };
+    let mut out = Vec::new();
+    let mut until = 0i64;
+    // Whether what comes before the break is known to be over.
+    let mut sure = true;
+    let mut from = 0;
+    for line in lines.chunk_by(|a, b| a == b) {
+        let line = &words[from..from + line.len()];
+        from += line.len();
+        let Some(start) = line.iter().map(|w| w.start_ms).filter(|&t| t >= 0).min() else { sure = false; continue };
+        let here = sung(line);
+        if sure && here && start - until >= REST_MS {
+            let frames = ((until as f64 / frame_ms) as usize)..((start as f64 / frame_ms) as usize);
+            let mut edges = vec![until];
+            edges.extend(marks.iter().filter(|m| frames.contains(m)).map(|&m| (m as f64 * frame_ms) as i64));
+            edges.push(start);
+            // The last break before the line, up to it: dots that count down
+            // to nothing would say less than none.
+            let last = edges.len() - 1;
+            let began = edges[..last].iter().copied().filter(|&t| t < start - RING_MS).max().unwrap_or(until);
+            let began = if began > 0 { began + RING_MS } else { 0 };
+            if start - began >= REST_MS { out.push((began, start)) }
+        }
+        until = until.max(line.iter().map(|w| w.end_ms).max().unwrap_or(until));
+        sure = here;
     }
     out
 }
@@ -524,6 +738,80 @@ mod tests {
         let fit = fit(&song, &lyric(&lines, &starts)).unwrap();
         assert!(!fit.guided);
         assert!(fit.words.iter().zip(&said).all(|(w, (at, _))| w.start_ms == *at as i64 * 20));
+    }
+
+    /// A break added half way through: the lines after it are all four seconds
+    /// later than their times, those before it on theirs.
+    #[test]
+    fn a_recording_cut_half_way_is_followed_on_both_sides() {
+        let frame = |i: usize| 100 + i * 150 + if i >= 12 { 200 } else { 0 };
+        let said: Vec<(usize, &[u32])> = (0..24).map(|i| (frame(i), if i % 2 == 0 { A } else { B })).collect();
+        let song = song(4_200, 8, &said);
+        let starts: Vec<i64> = (0..24).map(|i| (100 + i * 150) * 20).collect();
+        let lines: Vec<&[&[u32]]> = said.iter().map(|(_, w)| if *w == A { &[A][..] } else { &[B][..] }).collect();
+        let fit = fit(&song, &lyric(&lines, &starts)).unwrap();
+        assert!(fit.guided);
+        assert_eq!((fit.line_offsets_ms[0], fit.line_offsets_ms[23]), (0, 4_000));
+        for (word, (at, _)) in fit.words.iter().zip(&said) { assert_eq!(word.start_ms, *at as i64 * 20) }
+    }
+
+    /// One line's time is three seconds late; the others are right.
+    #[test]
+    fn a_line_with_a_wrong_time_is_sung_where_it_is_heard() {
+        const BOTH: &[u32] = &[2, 3, 4, 5, 6, 7];
+        const ONE: &[&[u32]] = &[BOTH];
+        let said: Vec<(usize, &[u32])> = (0..10).map(|i| (100 + i * 250, BOTH)).collect();
+        let song = song(2_800, 8, &said);
+        let mut starts: Vec<i64> = said.iter().map(|(at, _)| *at as i64 * 20).collect();
+        starts[4] += 3_000;
+        let lines: Vec<&[&[u32]]> = said.iter().map(|_| ONE).collect();
+        let fit = fit(&song, &lyric(&lines, &starts)).unwrap();
+        assert!(fit.guided);
+        for (word, (at, _)) in fit.words.iter().zip(&said) { assert_eq!(word.start_ms, *at as i64 * 20) }
+    }
+
+    /// The middle word is drowned and only something like it is heard, late.
+    #[test]
+    fn a_word_nobody_can_hear_does_not_hold_the_line_up() {
+        let mut words = vec![
+            WordTime { start_ms: 1_000, end_ms: 1_300, confidence: -0.5 },
+            WordTime { start_ms: 2_400, end_ms: 2_480, confidence: -9.0 },
+            WordTime { start_ms: 2_500, end_ms: 2_800, confidence: -0.5 },
+            WordTime { start_ms: 2_900, end_ms: 3_200, confidence: -0.4 },
+        ];
+        settle_faint(&mut words, &[4, 4, 4, 4], &[0, 0, 0, 0]);
+        assert_eq!(words[1].start_ms, 1_750);
+        assert_eq!((words[0].start_ms, words[2].start_ms, words[3].start_ms), (1_000, 2_500, 2_900));
+    }
+
+    #[test]
+    fn a_faint_word_first_or_last_stays_by_its_line() {
+        let clear = |start: i64| WordTime { start_ms: start, end_ms: start + 300, confidence: -0.5 };
+        let faint = |start: i64| WordTime { start_ms: start, end_ms: start + 60, confidence: -9.0 };
+        let mut words = vec![faint(1_000), clear(6_000), clear(6_400), clear(6_800), faint(11_000)];
+        settle_faint(&mut words, &[4; 5], &[0; 5]);
+        assert_eq!(words[0].start_ms, 5_600);
+        assert_eq!(words[4].start_ms, 7_200);
+    }
+
+    #[test]
+    fn a_break_nobody_sings_in_is_found() {
+        let song = song(1_200, 8, &[(400, A), (430, B), (900, A)]);
+        let fit = fit(&song, &lyric(&[&[A, B], &[A]], &[-1, -1])).unwrap();
+        assert_eq!(fit.rests.len(), 2, "{:?}", fit.rests);
+        assert_eq!(fit.rests[0], (0, 8_000));
+        assert!((8_800..10_500).contains(&fit.rests[1].0), "{:?}", fit.rests);
+        assert_eq!(fit.rests[1].1, 18_000);
+    }
+
+    /// Voices the lyric leaves out, up to the next line, leave no break.
+    #[test]
+    fn a_break_with_voices_in_it_is_not_one() {
+        let mut said: Vec<(usize, &[u32])> = vec![(100, A), (800, A)];
+        for at in (150..790).step_by(40) { said.push((at, &[6, 5, 6])) }
+        let song = song(1_000, 8, &said);
+        let fit = fit(&song, &lyric(&[&[A], &[A]], &[2_000, 16_000])).unwrap();
+        assert!(fit.rests.is_empty(), "{:?}", fit.rests);
     }
 
     #[test]

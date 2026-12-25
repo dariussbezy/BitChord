@@ -200,6 +200,14 @@ struct BitChordApp: App {
                     }
                 }
                 .onChange(of: scenePhase) { _, phase in
+                    #if os(iOS)
+                    if phase == .background {
+                        appModel.wasAway = true
+                    } else if appModel.wasAway {
+                        appModel.wasAway = false
+                        appModel.showPlayerOnReturn(playing: controller.isPlaying)
+                    }
+                    #endif
                     appModel.scenePhase = phase
                     // A daily backup goes out on the way in or out of the app,
                     // and listening history picks up what other devices have saved.
@@ -422,6 +430,19 @@ final class AppModel {
         // shows the player, not the last page someone browsed from it.
         didSet { if !nowPlayingPresented, !playerPath.isEmpty { playerPath = [] } }
     }
+    /// Set while the app is in the background.
+    @ObservationIgnored var wasAway = false
+
+    /// Coming back while a song plays lands on the player: a tap on the cover
+    /// or the title in the system's media controls opens the app without saying
+    /// where the tap was. Not over something the listener had open.
+    func showPlayerOnReturn(playing: Bool) {
+        guard playing, !nowPlayingPresented, !settingsPresented, !downloadManagerPresented,
+              !spotifyImportPresented, !playlistFileImportPresented, !automixModelsPresented,
+              playlistPicker == nil, playlistRename == nil else { return }
+        nowPlayingPresented = true
+    }
+
     /// Presented by the account control in each iPhone tab's own toolbar.
     var settingsPresented = false
     /// Cross-tab navigation request — RootView observes and consumes it.

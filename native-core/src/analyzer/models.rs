@@ -180,7 +180,12 @@ pub(crate) fn run_options() -> rten::RunOptions {
     let (slot, threads) = match requested { 1 => (&ONE, 1), 4 => (&FOUR, 4), _ => (&TWO, 2) };
     let pool = slot.get_or_init(|| {
         let available = std::thread::available_parallelism().map_or(1, |n| n.get());
-        Arc::new(rten::ThreadPool::with_num_threads(threads.min(available)))
+        let pool = rten::ThreadPool::with_num_threads(threads.min(available));
+        // A pool outlives the job it was made for, and its threads would keep
+        // that job's class: one hurried transition put every later analysis on
+        // the performance cores for good.
+        pool.run(|| { rayon::broadcast(|_| crate::qos::settle_current_thread()); });
+        Arc::new(pool)
     });
     rten::RunOptions::default().with_thread_pool(Some(pool.clone()))
 }

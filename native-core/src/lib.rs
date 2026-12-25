@@ -99,6 +99,20 @@ mod qos {
         }
     }
 
+    /// Puts the calling thread in the utility class, which the system keeps to
+    /// the efficiency cores while they can carry it. For long work nobody is
+    /// waiting on: the same result for a fraction of the heat.
+    #[cfg(target_vendor = "apple")]
+    pub fn settle_current_thread() {
+        // SAFETY: as above.
+        unsafe {
+            libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+        }
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    pub fn settle_current_thread() {}
+
     /// Nothing to raise: only Apple platforms express a scheduling class here,
     /// and on the others the equivalent is the platform's own audio policy.
     #[cfg(not(target_vendor = "apple"))]

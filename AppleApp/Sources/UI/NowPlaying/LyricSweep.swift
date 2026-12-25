@@ -36,21 +36,49 @@ struct LyricSweepLook: Equatable {
     var shadow: Double = 0
 }
 
-/// A line whose words light as they are sung. The words themselves stay in
-/// place, unseen, for the layout and for VoiceOver.
+/// A line whose words light as they are sung.
+///
+/// The words themselves always stand in place: seen while the line waits, and
+/// unseen under the pictures while it is sung, for the layout and VoiceOver.
+/// The two never show together. Faded into each other they were a second copy
+/// of the line, a little off the first, on every change of line.
 struct SweptLine: View {
     let text: Text
     let clock: LyricsClock
     let offsetMs: Int32
     let look: LyricSweepLook
+    /// The line is being sung.
+    var lit = true
+    /// The words may run the whole width they are given, and break there.
+    var fills = false
+    /// The pictures are up. They outlast the singing by as long as the words
+    /// take to come to rest where the plain ones stand.
+    @State private var pictured = false
+
+    static let rest = 0.45
+
+    private var layered: Bool { lit || pictured }
 
     var body: some View {
         text
-            .foregroundStyle(.clear)
+            .foregroundStyle(layered ? Color.clear : Color.white)
+            .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
             .overlay {
-                SweepLayers(text: text, clock: clock, offsetMs: offsetMs, look: look)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                if layered {
+                    SweepLayers(text: text, clock: clock, offsetMs: offsetMs, look: look, lit: lit, fills: fills)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.identity)
+                }
+            }
+            .animation(nil, value: layered)
+            .task(id: lit) {
+                if lit {
+                    pictured = true
+                } else if pictured {
+                    do { try await Task.sleep(for: .seconds(Self.rest * 2)) } catch { return }
+                    pictured = false
+                }
             }
     }
 }
@@ -91,11 +119,13 @@ private struct SweepLayers: LayerRepresentable {
     let clock: LyricsClock
     let offsetMs: Int32
     let look: LyricSweepLook
+    let lit: Bool
+    let fills: Bool
     @Environment(\.self) private var environment
 
     private func apply(_ view: WordsView) {
         view.follow(clock, offsetMs: offsetMs)
-        view.show(text, look: look, environment: environment)
+        view.show(text, look: look, lit: lit, fills: fills, environment: environment)
     }
 
     #if os(iOS)
@@ -147,6 +177,8 @@ private class LyricStageView: LayerHost {
     private var watch: Task<Void, Never>?
     private var builtSize = CGSize.zero
     private var stale = true
+    /// The stage has left the song and runs on by itself.
+    private(set) var free = false
 
     /// Where on the stage's own time the first word falls. Core Animation draws
     /// nothing of a layer whose time is below zero, and a second voice can be on
@@ -212,7 +244,7 @@ private class LyricStageView: LayerHost {
         stage.frame = bounds
         build()
         CATransaction.commit()
-        anchor()
+        if !free { anchor() }
     }
 
     private func windowChanged() {
@@ -221,15 +253,37 @@ private class LyricStageView: LayerHost {
         guard window != nil else { return }
         // A layer's animations do not survive leaving a window.
         rebuild()
-        startWatching()
+        if !free { startWatching() }
     }
 
     func follow(_ clock: LyricsClock, offsetMs: Int32) {
         let changed = self.clock?.playing != clock.playing || self.clock?.rate != clock.rate || self.offsetMs != offsetMs
         self.clock = clock
         self.offsetMs = offsetMs
-        guard changed else { return }
+        guard changed, !free else { return }
         anchor()
+        startWatching()
+    }
+
+    /// Runs on at its own pace from where the song has it now.
+    func letGo() {
+        guard !free else { return }
+        let now = stageTime()
+        free = true
+        watch?.cancel()
+        watch = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stage.speed = 1
+        stage.timeOffset = now
+        stage.beginTime = CACurrentMediaTime()
+        CATransaction.commit()
+    }
+
+    /// Back on the song's time, drawn afresh.
+    func takeUp() {
+        free = false
+        rebuild()
         startWatching()
     }
 
@@ -300,22 +354,64 @@ private final class WordsView: LyricStageView {
     private var text = Text(verbatim: "")
     private var look: LyricSweepLook?
     private var environment = EnvironmentValues()
+    private var fills = false
+    private var parts: [(holder: CALayer, dim: CALayer, halo: CALayer?)] = []
 
-    func show(_ text: Text, look: LyricSweepLook, environment: EnvironmentValues) {
-        let changed = self.look != look || self.text != text
+    func show(_ text: Text, look: LyricSweepLook, lit: Bool, fills: Bool, environment: EnvironmentValues) {
+        let changed = self.look != look || self.text != text || self.fills != fills
             || self.environment.displayScale != environment.displayScale
             || self.environment.font != environment.font
             || self.environment.layoutDirection != environment.layoutDirection
         self.text = text
         self.look = look
         self.environment = environment
-        if changed { rebuild() }
+        self.fills = fills
+        if lit, free {
+            takeUp()
+        } else if changed {
+            rebuild()
+        }
+        if !lit, !free { settle() }
+    }
+
+    /// The line is over: the words come down to where the plain ones stand, all
+    /// as bright as each other, while the row they are in dims.
+    private func settle() {
+        letGo()
+        func ease(_ layer: CALayer, _ key: String, from value: Any) {
+            let move = CABasicAnimation(keyPath: key)
+            move.fromValue = value
+            move.duration = SweptLine.rest
+            move.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(move, forKey: nil)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for part in parts {
+            let place = (part.holder.presentation() ?? part.holder).transform
+            let dim = (part.dim.presentation() ?? part.dim).opacity
+            let glow = part.halo.map { ($0.presentation() ?? $0).opacity } ?? 0
+            part.holder.removeAllAnimations()
+            part.holder.transform = CATransform3DIdentity
+            if !CATransform3DIsIdentity(place) {
+                ease(part.holder, "transform", from: NSValue(caTransform3D: place))
+            }
+            // A word that was reached has its lit copy; the rest light up whole.
+            part.dim.removeAllAnimations()
+            part.dim.opacity = dim > 0.01 ? 1 : 0
+            if dim > 0.01 { ease(part.dim, "opacity", from: dim) }
+            part.halo?.removeAllAnimations()
+            part.halo?.opacity = 0
+            if glow > 0.01, let halo = part.halo { ease(halo, "opacity", from: glow) }
+        }
+        CATransaction.commit()
     }
 
     override func build() {
         stage.sublayers?.forEach { $0.removeFromSuperlayer() }
+        parts = []
         guard let look else { return }
-        let sheet = WordSheet(text: text, size: bounds.size, look: look, environment: environment)
+        let sheet = WordSheet(text: text, size: bounds.size, look: look, fills: fills, environment: environment)
         baseMs = sheet.words.compactMap { $0.timing?.startMs }.min() ?? 0
         for word in sheet.words {
             guard let picture = word.picture else { continue }
@@ -332,6 +428,8 @@ private final class WordsView: LyricStageView {
             dim.opacity = Float(look.unsungAlpha)
             holder.addSublayer(dim)
             guard let timing = word.timing else { continue }
+            var glowing: CALayer?
+            defer { parts.append((holder, dim, glowing)) }
 
             let seconds = Double(max(1, timing.endMs - timing.startMs)) / 1000
             // Once it is sung only the lit copy is left.
@@ -372,6 +470,7 @@ private final class WordsView: LyricStageView {
                 bloom.values = (0...12).map { look.glowAlpha * sin(Double.pi * Double($0) / 12) }
                 animate(halo, bloom, from: timing.startMs, for: seconds)
                 holder.addSublayer(halo)
+                glowing = halo
             }
 
             let lit = CALayer()
@@ -433,27 +532,31 @@ private struct WordSheet {
 
     private(set) var words: [Word] = []
 
-    init(text: Text, size: CGSize, look: LyricSweepLook, environment: EnvironmentValues) {
+    init(text: Text, size: CGSize, look: LyricSweepLook, fills: Bool, environment: EnvironmentValues) {
         // A blur spreads three times its radius. With less room a word at the
         // end of a line glowed up to a hard edge.
         let room = ceil(max(look.glowAlpha > 0 ? look.glowRadius * 3 : 4, look.shadow > 0 ? 9 : 4))
         let scale = environment.displayScale
         let found = Found()
 
-        func sheet(_ pass: SheetRenderer) -> CGImage? {
-            let picture = ImageRenderer(content: text
-                .textRenderer(pass)
+        func sheet(_ words: some View, shadow: Double) -> CGImage? {
+            let picture = ImageRenderer(content: words
                 .foregroundStyle(.white)
-                .shadow(color: .black.opacity(pass.glow == nil ? look.shadow : 0), radius: look.shadow > 0 ? 4 : 0, y: 1)
+                .shadow(color: .black.opacity(shadow), radius: look.shadow > 0 ? 4 : 0, y: 1)
                 // A view's size is rounded to whole pixels. Held to a height a
                 // hair too small, a wrapped line would lose its last row, and
                 // without the slack one that just fits would wrap only here.
+                // Where the words have the whole width there is nothing to
+                // allow for: they break here where they break on screen.
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(width: size.width + 0.5, height: size.height, alignment: .topLeading)
+                .frame(width: size.width + (fills ? 0 : 0.5), height: size.height, alignment: .topLeading)
                 .padding(room)
                 .environment(\.self, environment))
             picture.scale = scale
             return picture.cgImage
+        }
+        func sheet(_ pass: SheetRenderer) -> CGImage? {
+            sheet(text.textRenderer(pass), shadow: pass.glow == nil ? look.shadow : 0)
         }
 
         var sheets: [Int: CGImage] = [:]
@@ -470,25 +573,76 @@ private struct WordSheet {
             glows[run.shade] = sheet(SheetRenderer(shade: run.shade, room: room, found: nil, glow: look.glowRadius))
         }
 
+        // A renderer does not always put the words where the plain text has
+        // them: a line that wraps at a space comes out that space to the left.
+        // So the plain text is drawn too, and each row moved onto it.
+        let rows = Dictionary(grouping: found.runs.filter { $0.timing != nil }, by: \.row)
+        let bands = rows.mapValues { runs in
+            let top = runs.map(\.rect.minY).min() ?? 0, foot = runs.map(\.rect.maxY).max() ?? 0
+            return Int((top + room) * scale)..<max(Int((top + room) * scale) + 1, Int((foot + room) * scale))
+        }
+        let plain = sheet(text, shadow: look.shadow).map { Self.firstInk(in: $0, rows: bands) } ?? [:]
+        let drawn = sheets.mapValues { Self.firstInk(in: $0, rows: bands) }
+        // How far each row has to move, and whether what the renderer said of
+        // its words' places was wrong along with them.
+        var moves: [Int: (by: CGFloat, placesToo: Bool)] = [:]
+        for (row, runs) in rows {
+            guard let real = plain[row],
+                  let ours = Set(runs.map(\.shade)).compactMap({ drawn[$0]?[row] }).min() else { continue }
+            let by = CGFloat(real - ours) / scale
+            guard by != 0, abs(by) <= 32 else { continue }
+            let said = ((runs.map(\.rect.minX).min() ?? 0) + room) * scale
+            moves[row] = (by, abs(said - CGFloat(ours)) <= abs(said - CGFloat(real)))
+        }
+
         words = found.runs.compactMap { run in
             // The spaces between words: nothing to light.
             guard run.timing != nil else { return nil }
             // Whole pixels, or the cut would be drawn softened.
-            let wide = run.rect.insetBy(dx: -room, dy: -room)
+            let move = moves[run.row] ?? (0, false)
+            let rect = move.placesToo ? run.rect : run.rect.offsetBy(dx: -move.by, dy: 0)
+            let wide = rect.insetBy(dx: -room, dy: -room)
             let pixels = CGRect(x: ((wide.minX + room) * scale).rounded(.down), y: ((wide.minY + room) * scale).rounded(.down),
                                 width: (wide.width * scale).rounded(.up) + 1, height: (wide.height * scale).rounded(.up) + 1)
                 .intersection(CGRect(x: 0, y: 0, width: (size.width + room * 2) * scale, height: (size.height + room * 2) * scale))
             guard !pixels.isNull, pixels.width >= 1, pixels.height >= 1 else { return nil }
             let crop = CGRect(x: pixels.minX / scale - room, y: pixels.minY / scale - room,
                               width: pixels.width / scale, height: pixels.height / scale)
-            return Word(rect: run.rect, crop: crop, timing: run.timing, rightToLeft: run.rightToLeft,
+            return Word(rect: rect.offsetBy(dx: move.by, dy: 0), crop: crop.offsetBy(dx: move.by, dy: 0),
+                        timing: run.timing, rightToLeft: run.rightToLeft,
                         picture: sheets[run.shade]?.cropping(to: pixels),
                         glow: held(run.timing) ? glows[run.shade]?.cropping(to: pixels) : nil)
         }
     }
 
+    /// The first column with a glyph in it, in each band of pixel rows. What
+    /// is only a shadow does not count.
+    private static func firstInk(in image: CGImage, rows: [Int: Range<Int>]) -> [Int: Int] {
+        let width = image.width, height = image.height
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
+        else { return [:] }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let data = context.data else { return [:] }
+        let alpha = data.assumingMemoryBound(to: UInt8.self)
+        var out: [Int: Int] = [:]
+        for (row, band) in rows {
+            var first = width
+            for y in band.clamped(to: 0..<height) {
+                let line = alpha + y * context.bytesPerRow
+                for x in 0..<first where line[x] > 140 {
+                    first = x
+                    break
+                }
+            }
+            if first < width { out[row] = first }
+        }
+        return out
+    }
+
     final class Found: @unchecked Sendable {
         struct Run {
+            let row: Int
             let rect: CGRect
             let timing: LyricWordTiming?
             let rightToLeft: Bool
@@ -522,7 +676,7 @@ private struct WordSheet {
                     let timing = run[LyricWordTiming.self]
                     let own = (row % 2) * 2 + count % 2
                     if timing != nil { count += 1 }
-                    runs.append(.init(rect: run.typographicBounds.rect.offsetBy(dx: -left, dy: 0), timing: timing,
+                    runs.append(.init(row: row, rect: run.typographicBounds.rect.offsetBy(dx: -left, dy: 0), timing: timing,
                                       rightToLeft: run.layoutDirection == .rightToLeft, shade: own))
                     if timing != nil, own == shade { context.draw(run) }
                 }
