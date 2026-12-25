@@ -3,9 +3,8 @@
 # machines to do it. Nothing is published: the IPA is a workflow artifact.
 name: iPhone IPA
 
+# Only by hand: Codemagic builds the branch.
 on:
-  push:
-    branches: ['claude/**']
   workflow_dispatch:
 
 permissions:

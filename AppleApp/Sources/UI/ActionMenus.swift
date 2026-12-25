@@ -581,7 +581,7 @@ struct NowPlayingMoreMenuContent: View {
     /// Starts picking lines for a share card; nil without lyrics.
     var onShareLyrics: (() -> Void)?
     #if os(iOS)
-    @AppStorage(LyricActivityController.settingKey) private var islandLyrics = false
+    @AppStorage("lyrics_live_activity") private var islandLyrics = false
     #endif
 
     @Environment(PlaybackController.self) private var controller

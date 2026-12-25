@@ -21,6 +21,10 @@ import UIKit
 /// The system lets an app start an activity only while it is open. One is
 /// therefore started as soon as a song with timed lyrics plays, and kept across
 /// songs without lyrics.
+///
+/// It goes when the song is paused for longer than a moment. iOS stops the app
+/// itself soon after that, and an activity nobody ends stays up for hours. One
+/// that went while the app was away is back once the app is opened.
 @MainActor
 final class LyricActivityController {
     static let shared = LyricActivityController()
@@ -49,7 +53,10 @@ final class LyricActivityController {
     private var turn = 0
     private let reader = SungLineReader()
     private var retryAfter = Date.distantPast
-    private var stoppedSince: Date?
+    /// Since when nothing plays.
+    private var stillSince: Date?
+    /// Asks iOS for the seconds it takes to take a paused song's words away.
+    private var leaving = UIBackgroundTaskIdentifier.invalid
     /// The listener swiped the card away: it stays away until the next launch.
     private var dismissed = false
     private var prepared = false
@@ -58,6 +65,8 @@ final class LyricActivityController {
     /// As many lines as an update carries, and after how many of them the next
     /// is sent. The small island has the words of only the first few.
     private static let carried = 10, spent = 3
+    /// How long the words of a paused song stay.
+    private static let pauseSeconds = 5.0
     /// Of the four kilobytes an update may have.
     private static let roomForText = 2_400
 
@@ -75,15 +84,26 @@ final class LyricActivityController {
         if !prepared { prepare() }
         guard on,
               let song = player.current else { end(); return }
-        if player.state == .stopped {
-            // Between two songs this lasts a moment, and an activity ended in
-            // the background cannot be started again there.
-            let since = stoppedSince ?? Date()
-            stoppedSince = since
-            if Date().timeIntervalSince(since) > 4 { end() }
+        // Between two songs it stands still for a moment too, and an activity
+        // ended in the background cannot be started again there.
+        if player.state == .stopped || player.state == .paused {
+            let since = stillSince ?? Date()
+            stillSince = since
+            guard activity != nil else { return }
+            hold()
+            if Date().timeIntervalSince(since) > (player.state == .paused ? Self.pauseSeconds : 4) {
+                end()
+            } else if player.state == .paused, UIApplication.shared.applicationState != .active {
+                // The lines sent count on by themselves: these stand still.
+                reader.read(player.lyrics)
+                follow(song, player)
+            }
             return
         }
-        stoppedSince = nil
+        if stillSince != nil {
+            stillSince = nil
+            letGo()
+        }
         switch activity?.activityState {
         case .dismissed: dismissed = true; forget()
         case .ended: forget()
@@ -212,7 +232,28 @@ final class LyricActivityController {
     private func end() {
         guard let activity else { return }
         forget()
-        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        Task {
+            await activity.end(nil, dismissalPolicy: .immediate)
+            letGo()
+        }
+    }
+
+    /// Keeps the app running until the words of a song that stands still are
+    /// away: iOS would stop it before.
+    private func hold() {
+        guard leaving == .invalid else { return }
+        leaving = UIApplication.shared.beginBackgroundTask(withName: "lyric activity") { [weak self] in
+            MainActor.assumeIsolated {
+                self?.end()
+                self?.letGo()
+            }
+        }
+    }
+
+    private func letGo() {
+        guard leaving != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(leaving)
+        leaving = .invalid
     }
 
     private func prepare() {
