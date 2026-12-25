@@ -1,0 +1,49 @@
+# Compiles the iPhone app with Xcode 26 to find mistakes while the real build
+# waits for an Xcode 27 machine. It makes no IPA. The Kotlin framework and the
+# audio engine come from a finished "PC kit" run.
+name: Compile check
+
+on:
+  push:
+    branches: ['check/**']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: compile-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: BitChord-pc-kit-macos-26
+          run-id: '51765930556'
+          github-token: ${{ github.token }}
+          path: kit
+
+      - name: Prepare the project
+        run: |
+          tar -xzf kit/BitChord-pc-kit.tar.gz AppleApp/Frameworks AppleApp/Generated
+          sed -i '' -e '/OTHER_LDFLAGS:.*MusicUnderstanding/d' \
+            -e '/- sdk: MusicUnderstanding.framework/{N;d;}' AppleApp/project.yml
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          (cd AppleApp && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate --spec project.yml)
+          xcodebuild -version
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Compile
+        run: |
+          set -o pipefail
+          xcodebuild build -project AppleApp/BitChord.xcodeproj -scheme BitChord \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E 'error:|warning: .*(EnergyMeter|SystemVolume|PlayerMotion)|\*\* BUILD' || true
+          grep -q 'BUILD SUCCEEDED' "$RUNNER_TEMP/build.log"
