@@ -243,6 +243,9 @@ final class EnergyMeter {
         out.append("cpu: \(percent(load())) of a core, gpu: \(percent(gpuLoad)), cpu power: \(watts.map { String(format: "%.2f W", $0) } ?? "-")")
         out.append("battery drain: \(drainPerHour.map { String(format: "%.0f%%/h, whole phone", $0) } ?? "-")")
         out.append("automix: \(controller.automixEnabled) (\(controller.automixPerformanceMode)), word timing: \(LyricModelFile.wanted)")
+        #if os(iOS)
+        out.append(NowPlayingOwner.summary)
+        #endif
         out.append("")
         for worker in Worker.allCases { out.append("\(worker.title): \(percent(load(of: worker)))") }
         out.append("")

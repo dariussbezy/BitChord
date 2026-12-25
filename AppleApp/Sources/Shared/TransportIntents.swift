@@ -10,7 +10,7 @@ import AppIntents
 // app to find reached it only while it was already playing.
 
 enum TransportCommand: String, Sendable {
-    case toggle, play, pause, next, previous
+    case toggle, play, pause, next, previous, pinLyrics
 }
 
 /// Where the app plugs its player in. Empty in the widget extension, where

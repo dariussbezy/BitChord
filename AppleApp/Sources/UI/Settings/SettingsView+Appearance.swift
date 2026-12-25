@@ -142,6 +142,9 @@ extension SettingsView {
         rows.row("Lyrics on Lock Screen", "live activity", "dynamic island", "lock screen", when: syncedLyrics) {
             SettingsToggle("Lyrics on Lock Screen", detail: "The line being sung, also in the Dynamic Island", isOn: $lyricsLiveActivity)
         }
+        rows.row("Keep Dynamic Island Open", "live activity", "dynamic island", "pin", when: syncedLyrics && lyricsLiveActivity) {
+            SettingsToggle("Keep Dynamic Island Open", detail: "For the lyrics, while you use other apps", isOn: $lyricsIslandStays)
+        }
         #endif
 
         rows.group()

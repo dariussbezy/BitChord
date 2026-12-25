@@ -712,10 +712,13 @@ struct NowPlayingMoreMenuContent: View {
         #if os(iOS)
         if LyricsWindow.supported, LyricsWindow.shared.on || !controller.lyrics.isEmpty {
             Button(
-                LyricsWindow.shared.on ? "Close Floating Lyrics" : "Floating Lyrics",
+                LyricsWindow.shared.on ? "Turn Off Floating Lyrics" : "Floating Lyrics",
                 systemImage: LyricsWindow.shared.on ? "pip.exit" : "pip.enter"
             ) {
                 LyricsWindow.shared.toggle(controller)
+                if LyricsWindow.shared.on {
+                    toast.show(String(localized: "The lyrics float over other apps when you leave BitChord"))
+                }
             }
         }
         #endif

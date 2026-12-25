@@ -431,6 +431,9 @@ final class NowPlayingController {
             // The system counts on from the moment it is handed this.
             if let position = self.heardPosition { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position }
             let center = MPNowPlayingInfoCenter.default()
+#if os(iOS)
+            NowPlayingOwner.claim()
+#endif
             center.nowPlayingInfo = info
 #if os(macOS)
             center.playbackState = (info[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0) > 0 ? .playing : .paused

@@ -61,21 +61,28 @@ extension NowPlayingView {
                     // the cover's lower edge, so it only makes sense with the
                     // cover at rest over it.
                     ZStack {
+                        let blurred = usesBlurredArtworkBackdrop(width: geo.size.width, height: geo.size.height)
                         MeshBackdrop(seed: controller.current?.id.hashValue ?? 0, artwork: controller.current?.artworkData, artworkURL: controller.current?.thumbnailUrl)
                             .ignoresSafeArea()
-                        if !isIPad && !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) && fullBleedOn && !videoShowing {
-                            ArtworkContinuation(entry: controller.current, seam: geo.size.width)
-                                .ignoresSafeArea(edges: .bottom)
+                        // Both begin at the cover's lower edge. With the cover
+                        // gone that edge is a cut across the screen, so they
+                        // leave once the blur is up and are back before it goes.
+                        ZStack {
+                            if !isIPad && !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) && fullBleedOn && !videoShowing {
+                                ArtworkContinuation(entry: controller.current, seam: geo.size.width)
+                                    .ignoresSafeArea(edges: .bottom)
+                            }
+                            if !isIPad, !videoShowing, !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) {
+                                readabilityFoot(width: geo.size.width)
+                                    .ignoresSafeArea(edges: .bottom)
+                            }
                         }
-                        if !isIPad, !videoShowing, !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) {
-                            readabilityFoot(width: geo.size.width)
-                                .ignoresSafeArea(edges: .bottom)
-                        }
+                        .opacity(blurred ? 0 : 1)
+                        .animation(blurred ? Animation.linear(duration: 0.12).delay(0.12) : nil, value: blurred)
                         // One blurred cover under every pane, with the lyrics'
                         // fullscreen canvas over it when there is a clip.
                         // Always mounted: a removed layer goes at once,
                         // whatever its transition asks for.
-                        let blurred = usesBlurredArtworkBackdrop(width: geo.size.width, height: geo.size.height)
                         CanvasBackdrop(
                             entry: controller.current,
                             canvasURL: controller.canvasBackdropURL,

@@ -1,0 +1,96 @@
+#if os(iOS)
+import Foundation
+
+/// One thing the lyric activity shows, and from when.
+struct LyricPage: Identifiable, Equatable {
+    let id: Int
+    let from: Date
+    /// Nil in a break.
+    let text: String?
+    /// What comes after it.
+    let next: String?
+}
+
+extension LyricActivityAttributes.ContentState {
+    /// The lines, for where a whole one fits.
+    var pages: [LyricPage] {
+        let lines = [now] + ahead, names = self.names
+        return lines.indices.map { index in
+            let coming = lines[(index + 1)...].first { $0.text != nil }?.text ?? next
+            return LyricPage(id: names[index], from: lines[index].from, text: lines[index].text, next: coming)
+        }
+    }
+
+    /// One for each line. Voices that overlap can come back to the same row.
+    private var names: [Int] {
+        var seen: [Int: Int] = [:]
+        return ([now] + ahead).map { line in
+            let times = seen[line.row, default: 0]
+            seen[line.row] = times + 1
+            return line.row * 10 + min(times, 9)
+        }
+    }
+
+    /// The same in pieces of two or three words, for beside the camera, where a
+    /// line was cut off after its first ones. A line's pieces share its time by
+    /// their length.
+    func pieces(limit: Int = 18) -> [LyricPage] {
+        let lines = [now] + ahead, names = self.names
+        var made: [(id: Int, from: Date, text: String?)] = []
+        for (index, line) in lines.enumerated() where made.count < limit {
+            guard let text = line.text else {
+                made.append((names[index] * 100, line.from, nil))
+                continue
+            }
+            // Sung no slower than this, or a line before a wait would drag.
+            var span = max(1.2, Double(text.count) * 0.15)
+            if index + 1 < lines.count { span = min(span, lines[index + 1].from.timeIntervalSince(line.from)) }
+            let parts = Self.split(text, most: max(1, min(5, Int(span / 0.7))))
+            let letters = max(1, parts.reduce(0) { $0 + $1.count })
+            var before = 0
+            for (place, part) in parts.enumerated() {
+                let from = line.from.addingTimeInterval(span * Double(before) / Double(letters))
+                made.append((names[index] * 100 + min(place, 99), from, part))
+                before += part.count
+            }
+        }
+        made = Array(made.prefix(limit))
+        return made.indices.map { index in
+            LyricPage(
+                id: made[index].id, from: made[index].from, text: made[index].text,
+                next: made[(index + 1)...].first { $0.text != nil }?.text
+            )
+        }
+    }
+
+    /// Pieces of about fifteen letters, no more than `most`, broken between
+    /// words, or anywhere in writing that has no spaces.
+    static func split(_ text: String, most: Int) -> [String] {
+        let words = text.split(separator: " ").map(String.init)
+        let spaced = words.count > 1
+        let units = spaced ? words : text.count > 12 && text.unicodeScalars.contains { $0.value > 0x2E7F } ? text.map(String.init) : [text]
+        let room = spaced ? 15 : 8
+        let total = units.reduce(0) { $0 + $1.count } + (spaced ? units.count - 1 : 0)
+        let wanted = min(most, units.count, (total + room - 1) / room)
+        guard wanted > 1 else { return [text] }
+        var parts: [String] = [], part = "", used = 0
+        for (index, unit) in units.enumerated() {
+            let left = wanted - parts.count
+            let share = Double(total - used) / Double(max(1, left))
+            let grown = part.isEmpty ? unit : part + (spaced ? " " : "") + unit
+            // The piece is closed when this unit would take it further past its
+            // share than leaving it out would keep it short.
+            if !part.isEmpty, left > 1, Double(grown.count) - share > share - Double(part.count),
+               units.count - index >= left - 1 {
+                parts.append(part)
+                used += part.count + (spaced ? 1 : 0)
+                part = unit
+            } else {
+                part = grown
+            }
+        }
+        if !part.isEmpty { parts.append(part) }
+        return parts
+    }
+}
+#endif

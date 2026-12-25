@@ -392,9 +392,14 @@ struct FullArtworkBlurBackdrop: View {
     @State private var cover: Cover?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlaybackController.self) private var controller: PlaybackController?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var blend = ArtworkBlendModel()
 
     private struct Cover { let key: String; let image: PlatformImage }
+    /// What the picture is made for. The app's phase is part of it: a blur is
+    /// not made while the app is away, so a song that began there is asked for
+    /// again on the way back.
+    private struct Need: Equatable { let key: String?; let phase: ScenePhase }
 
     /// Starts from the blur already made for this cover, so opening a pane is
     /// one cross-fade and not a dark frame followed by another.
@@ -448,18 +453,24 @@ struct FullArtworkBlurBackdrop: View {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: cover != nil)
         }
-        .task(id: entry.map(Self.cacheKey)) {
+        .task(id: Need(key: entry.map(Self.cacheKey), phase: scenePhase)) {
             guard let entry else {
                 cover = nil
                 return
             }
+            let key = Self.cacheKey(entry)
+            guard cover?.key != key else { return }
             let prepared = await PlayerArtworkBlurCache.image(
-                key: Self.cacheKey(entry),
+                key: key,
                 url: entry.thumbnailUrl,
                 data: entry.artworkData
             )
             guard !Task.isCancelled else { return }
-            cover = prepared.map { Cover(key: Self.cacheKey(entry), image: $0) }
+            if let prepared {
+                cover = Cover(key: key, image: prepared)
+            } else if scenePhase == .active {
+                cover = nil
+            }
         }
         .artworkBlendWiring(controller: controller, model: blend)
         .accessibilityHidden(true)

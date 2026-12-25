@@ -82,6 +82,9 @@ targets:
       - path: Resources/YouTubeSolver
         type: folder
         buildPhase: resources
+      # The sound of an alert that only opens the Dynamic Island.
+      - path: Resources/Sounds
+        buildPhase: resources
     dependencies:
       - target: BitChordWidget
         embed: true
@@ -141,6 +144,7 @@ targets:
         NSLocalNetworkUsageDescription: BitChord uses the local network to find your other devices, Cast speakers and TVs, and the music servers you add.
         # The line being sung, on the Lock Screen and in the Dynamic Island.
         NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
         UIBackgroundModes:
           - audio
           # DownloadSync's twice-a-day playlist check (BGProcessingTask); the
@@ -199,9 +203,13 @@ targets:
       - Sources/Shared/WidgetSnapshot.swift
       # The words the lyric Live Activity shows, sent by the app.
       - Sources/Shared/LyricActivityAttributes.swift
+      # What brings a lyric line up at its moment; see LyricGate.
+      - path: Resources/Fonts
+        buildPhase: resources
     info:
       path: BitChordWidget-Info.plist
       properties:
+        UIAppFonts: [LyricGate-Regular.ttf]
         CFBundleDisplayName: BitChord Widget
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
