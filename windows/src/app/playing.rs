@@ -413,6 +413,8 @@ impl App {
         match (floating, self.on_screen(), wants_floating) {
             (true, ..) => LINES,
             (_, true, _) | (_, _, true) => TIME,
+            // Minimized: only often enough to notice being opened again.
+            _ if self.window.borrow().is_some() => RESTING,
             _ => Duration::ZERO,
         }
     }

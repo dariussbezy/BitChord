@@ -89,3 +89,5 @@ pub fn first_instance(_: impl Fn() + Send + 'static) -> bool {
 pub fn sign_in_process() -> i32 {
     1
 }
+
+pub fn interface_thread() {}

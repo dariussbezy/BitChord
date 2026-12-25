@@ -146,6 +146,7 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
 impl App {
     /// The app without a window, wired up and ready.
     pub fn new() -> Rc<Self> {
+        system::interface_thread();
         let login = store().login.clone();
         innertube::set_session(login.session);
         let region = store::settings().region.or_else(system::region);
@@ -290,6 +291,11 @@ impl App {
     #[doc(hidden)]
     pub fn window(&self) -> Option<MainWindow> {
         self.with(|w| w.clone_strong())
+    }
+
+    #[doc(hidden)]
+    pub fn floating_window(&self) -> Option<FloatingLyrics> {
+        self.floating.borrow().as_ref().map(|w| w.clone_strong())
     }
 
     fn wire(self: &Rc<Self>, window: &MainWindow) {

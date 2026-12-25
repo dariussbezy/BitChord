@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use bitchord::app::ui::{App as Page, Play, Side};
+use bitchord::app::ui::{App as Page, Play, Prefs, Side};
 use bitchord::app::App;
 use slint::{ComponentHandle, Timer};
 
@@ -62,12 +62,29 @@ fn steps() -> Vec<Step> {
             })
         }),
         ("alone", 1200, |app| p(app, |p| p.set_side(Side::None))),
+        ("floating", 3500, |app| {
+            std::env::set_var("BITCHORD_AWAY", "1");
+            if let Some(w) = app.window() {
+                w.global::<Prefs>().invoke_flip("floating".into(), true);
+            }
+            p(app, |p| p.invoke_seek(17.5));
+        }),
+        ("ask", 900, |app| {
+            p(app, |p| p.set_open(false));
+            g(app, |g| g.invoke_act("new-playlist".into()));
+        }),
+        ("mini", 900, |app| g(app, |g| g.set_ask_open(false))),
     ]
 }
 
 fn save(app: &Rc<App>, name: &str) {
+    let floating = app.floating_window().filter(|_| name == "floating");
     let Some(window) = app.window() else { return };
-    match window.window().take_snapshot() {
+    let shot = match &floating {
+        Some(floating) => floating.window().take_snapshot(),
+        None => window.window().take_snapshot(),
+    };
+    match shot {
         Ok(shot) => {
             let folder = std::env::var("SHOTS").unwrap_or_else(|_| ".".into());
             let path = format!("{folder}/{name}.png");

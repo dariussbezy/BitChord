@@ -85,6 +85,13 @@ fn com() {
     }
 }
 
+/// Called first of all on the interface thread, which must hold COM the way
+/// windows need it before anything else there asks for it differently.
+pub fn interface_thread() {
+    // SAFETY: as above.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+}
+
 /// This app's slider in the volume mixer of Windows.
 fn mixer() -> windows::core::Result<ISimpleAudioVolume> {
     com();
@@ -246,9 +253,6 @@ static ON_WAKE: std::sync::Mutex<Option<Wake>> = std::sync::Mutex::new(None);
 pub fn first_instance(wake: impl Fn() + Send + 'static) -> bool {
     // SAFETY: the mutex is meant to live as long as the process.
     unsafe {
-        // Runs first of all on the interface thread, which must hold COM the way
-        // windows need it before anything else asks for it differently.
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let _ = SetCurrentProcessExplicitAppUserModelID(APP_ID);
         let Ok(_mutex) = CreateMutexW(None, false, w!("Local\\BitChord.Running")) else { return true };
         if GetLastError() == ERROR_ALREADY_EXISTS {

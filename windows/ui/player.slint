@@ -5,6 +5,7 @@ import { Art } from "parts.slint";
 /// The bar under every page.
 export component MiniPlayer {
     height: 66px;
+    property <bool> roomy: root.width > 700px;
     Glass {
         border-radius: self.height / 2;
         tone: #303038c8;
@@ -24,7 +25,7 @@ export component MiniPlayer {
         HorizontalLayout {
             spacing: 2px;
             horizontal-stretch: 0;
-            VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/shuffle.svg"); size: 15px; box: 32px; tint: Play.shuffle ? Theme.accent.brighter(25%) : Theme.soft; hint: "Shuffle"; clicked => { Play.toggle-shuffle(); } } }
+            if root.roomy: VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/shuffle.svg"); size: 15px; box: 32px; tint: Play.shuffle ? Theme.accent.brighter(25%) : Theme.soft; hint: "Shuffle"; clicked => { Play.toggle-shuffle(); } } }
             VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/previous.svg"); size: 20px; enabled: Play.has-song; hint: "Previous"; clicked => { Play.previous(); } } }
             VerticalLayout {
                 alignment: center;
@@ -44,7 +45,7 @@ export component MiniPlayer {
                 }
             }
             VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/next.svg"); size: 20px; enabled: Play.has-song; hint: "Next"; clicked => { Play.next(); } } }
-            VerticalLayout { alignment: center; IconButton { icon: Play.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg"); size: 15px; box: 32px; tint: Play.repeat > 0 ? Theme.accent.brighter(25%) : Theme.soft; hint: "Repeat"; clicked => { Play.cycle-repeat(); } } }
+            if root.roomy: VerticalLayout { alignment: center; IconButton { icon: Play.repeat == 2 ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg"); size: 15px; box: 32px; tint: Play.repeat > 0 ? Theme.accent.brighter(25%) : Theme.soft; hint: "Repeat"; clicked => { Play.cycle-repeat(); } } }
         }
         HorizontalLayout {
             horizontal-stretch: 1;
@@ -80,8 +81,8 @@ export component MiniPlayer {
             VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/dots.svg"); size: 19px; tint: Theme.soft; enabled: Play.has-song; hint: "More"; clicked => { Play.song-menu(self.absolute-position.x, self.absolute-position.y); } } }
             VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/lyrics.svg"); size: 17px; tint: Theme.soft; enabled: Play.has-song; hint: "Lyrics"; clicked => { Play.side = Side.lyrics; Play.open = true; Play.opened(true); } } }
             VerticalLayout { alignment: center; IconButton { icon: @image-url("icons/queue.svg"); size: 17px; tint: Theme.soft; enabled: Play.has-song; hint: "Queue"; clicked => { Play.side = Side.queue; Play.open = true; Play.opened(true); } } }
-            VerticalLayout { alignment: center; Rectangle { width: 24px; Icon { source: Play.volume == 0 ? @image-url("icons/mute.svg") : Play.volume < 0.5 ? @image-url("icons/volume-low.svg") : @image-url("icons/volume.svg"); size: 16px; tint: Theme.soft; } } }
-            VerticalLayout { alignment: center; Slider { width: 92px; value: Play.volume; changed-to(v) => { Play.set-volume(v); } } }
+            if root.roomy: VerticalLayout { alignment: center; Rectangle { width: 24px; Icon { source: Play.volume == 0 ? @image-url("icons/mute.svg") : Play.volume < 0.5 ? @image-url("icons/volume-low.svg") : @image-url("icons/volume.svg"); size: 16px; tint: Theme.soft; } } }
+            if root.roomy: VerticalLayout { alignment: center; Slider { width: 92px; value: Play.volume; changed-to(v) => { Play.set-volume(v); } } }
         }
     }
 }

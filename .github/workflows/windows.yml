@@ -1,0 +1,55 @@
+name: Windows
+
+# Builds BitChord.exe and keeps it as a download on the run's page. A commit
+# whose message says [skip ci] builds nothing.
+on:
+  push:
+    branches: ['claude/windows-*']
+    paths: ['windows/**', 'native-core/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: windows
+    env:
+      # One file that runs anywhere: the C runtime goes inside it.
+      RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_DIR: ${{ github.workspace }}\target
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ hashFiles('windows/Cargo.lock') }}
+      - name: Tests
+        run: cargo test --release --lib
+      - name: Build
+        run: cargo build --release --bin BitChord
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory ../out | Out-Null
+          Copy-Item ../target/release/BitChord.exe ../out/
+          Copy-Item ../LICENSE ../out/LICENSE.txt
+          Copy-Item NOTICES.md ../out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BitChord-Windows
+          path: out/
+          if-no-files-found: error
