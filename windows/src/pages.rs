@@ -534,36 +534,54 @@ fn stats(range: &str) -> Loaded {
     Loaded { sections, context: "Your Top Songs".into(), ..Loaded::default() }
 }
 
-/// Search results. Songs come first; pages follow, then suggestions.
+fn ask_search(query: &str, filter: Filter, typing: bool) -> Result<(Option<Item>, Vec<Item>)> {
+    let ask = if typing { innertube::search_typing } else { innertube::search };
+    Ok(parser::search(&ask(query, filter.params())?))
+}
+
+fn results(query: &str, sections: Vec<Section>) -> Loaded {
+    Loaded { sections, context: format!("“{query}”"), ..Loaded::default() }
+}
+
+/// Search results of one kind.
 pub fn search(query: &str, filter: Filter, typing: bool) -> Result<Loaded> {
-    let ask = |params| if typing { innertube::search_typing(query, params) } else { innertube::search(query, params) };
-    let context = format!("“{query}”");
-    if filter != Filter::All {
-        let answer = ask(filter.params())?;
-        let (_, rows) = parser::search(&answer);
-        let sections = match (rows.is_empty(), filter) {
-            (true, _) => vec![note("No results", "Try different words.")],
-            (false, Filter::Songs) => {
-                vec![Section::Songs { songs: rows.into_iter().filter_map(|r| r.song).collect(), numbered: false }]
-            }
-            _ => vec![Section::Grid(rows.into_iter().filter(|r| r.song.is_none()).collect())],
-        };
-        return Ok(Loaded { sections, context, ..Loaded::default() });
-    }
-    // The mixed answer has three songs at most; the songs' own answer has many.
-    let (mixed, songs) = std::thread::scope(|scope| {
-        let songs = scope.spawn(|| ask(Filter::Songs.params()));
-        (ask(None), songs.join().unwrap_or(Err(Error::Refused(String::new()))))
-    });
-    let songs: Vec<Song> = songs
-        .map(|answer| parser::search(&answer).1.into_iter().filter_map(|r| r.song).collect())
-        .unwrap_or_default();
-    let (top, rows) = match mixed {
-        Ok(answer) => parser::search(&answer),
-        Err(why) if songs.is_empty() => return Err(why),
-        Err(_) => (None, Vec::new()),
+    let (_, rows) = ask_search(query, filter, typing)?;
+    let sections = match (rows.is_empty(), filter) {
+        (true, _) => vec![note("No results", "Try different words.")],
+        (false, Filter::Songs) => {
+            vec![Section::Songs { songs: rows.into_iter().filter_map(|r| r.song).collect(), numbered: false }]
+        }
+        _ => vec![Section::Grid(rows.into_iter().filter(|r| r.song.is_none()).collect())],
     };
-    Ok(Loaded { sections: arrange(top, rows, songs), context, ..Loaded::default() })
+    Ok(results(query, sections))
+}
+
+/// The two answers a mixed search is made of. They are asked for apart, so the
+/// songs show without waiting for the rest.
+#[derive(Clone, Default)]
+pub struct Mixed {
+    pub songs: Option<Vec<Song>>,
+    pub rest: Option<(Option<Item>, Vec<Item>)>,
+}
+
+impl Mixed {
+    pub fn ask_songs(query: &str, typing: bool) -> Result<Vec<Song>> {
+        Ok(ask_search(query, Filter::Songs, typing)?.1.into_iter().filter_map(|r| r.song).collect())
+    }
+
+    pub fn ask_rest(query: &str, typing: bool) -> Result<(Option<Item>, Vec<Item>)> {
+        ask_search(query, Filter::All, typing)
+    }
+
+    /// The page as far as it is known. Songs come first.
+    pub fn page(&self, query: &str) -> Loaded {
+        let (top, rows) = self.rest.clone().unwrap_or_default();
+        let mut sections = arrange(top, rows, self.songs.clone().unwrap_or_default());
+        if sections.is_empty() && self.songs.is_some() && self.rest.is_some() {
+            sections.push(note("No results", "Try different words."));
+        }
+        results(query, sections)
+    }
 }
 
 fn arrange(top: Option<Item>, rows: Vec<Item>, songs: Vec<Song>) -> Vec<Section> {
@@ -586,9 +604,6 @@ fn arrange(top: Option<Item>, rows: Vec<Item>, songs: Vec<Song>) -> Vec<Section>
             sections.push(heading(name));
             sections.push(Section::Cards(cards));
         }
-    }
-    if sections.is_empty() {
-        sections.push(note("No results", "Try different words."));
     }
     sections
 }

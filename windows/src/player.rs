@@ -91,6 +91,7 @@ pub struct View {
     pub revision: u64,
     pub sleep: Option<SleepView>,
     pub sorting: bool,
+    pub usb_dac: bool,
     /// Where the next mix will start and end, in seconds.
     pub mix: Option<(f64, f64)>,
 }
@@ -197,9 +198,7 @@ impl Player {
     }
 
     pub fn set_volume(&self, volume: f32) {
-        if !system::set_app_volume(volume) {
-            self.engine.set_volume(volume * volume);
-        }
+        set_volume(&self.engine, volume, self.view.lock().unwrap().usb_dac);
     }
 
     pub fn quit(&self) {
@@ -313,6 +312,7 @@ impl Brain {
         view.seconds = seconds;
         view.revision = self.revision;
         view.sorting = self.sorting;
+        view.usb_dac = self.settings.usb_dac;
         view.mix = self.mix;
         view.sleep = match self.sleep {
             Sleep::Off => None,
@@ -881,9 +881,14 @@ fn apply(engine: &PlayerEngine, settings: &Settings) {
     let _ = engine.set_prefer_usb_dac(settings.usb_dac);
     engine.set_skip_mix_enabled(settings.automix);
     engine.set_automix_performance("BALANCED".into());
-    if !system::set_app_volume(settings.volume) {
-        engine.set_volume(settings.volume * settings.volume);
-    }
+    set_volume(engine, settings.volume, settings.usb_dac);
+}
+
+/// The volume lives in the mixer of Windows, so its slider and ours agree. A
+/// chosen device is not the one that mixer answers for; there the engine does it.
+fn set_volume(engine: &PlayerEngine, volume: f32, chosen_device: bool) {
+    let own = chosen_device || !system::set_app_volume(volume);
+    engine.set_volume(if own { volume * volume } else { 1.0 });
 }
 
 /// One thread's work: fetch the next song, queue a plain overlap, then study

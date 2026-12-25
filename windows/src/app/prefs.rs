@@ -81,7 +81,9 @@ impl App {
         if self.page() == "settings" {
             work(
                 || store::folder_size(&store::cache_dir().join("songs")) + store::folder_size(&art::dir()),
-                |app, size| drop(app.with(|w| w.global::<Prefs>().set_cache(megabytes(size).into()))),
+                |app, size| {
+                    app.with(|w| w.global::<Prefs>().set_cache(megabytes(size).into()));
+                },
             );
         }
     }

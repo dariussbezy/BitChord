@@ -110,11 +110,45 @@ mod qos {
         }
     }
 
-    #[cfg(not(target_vendor = "apple"))]
+    /// The lowest priority, on the efficiency cores where there are any.
+    #[cfg(windows)]
+    pub fn settle_current_thread() {
+        use windows_sys::Win32::System::Threading::*;
+        let throttle = THREAD_POWER_THROTTLING_STATE {
+            Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        };
+        // SAFETY: the pseudo handle names the calling thread, and the state is a
+        // plain struct read during the call. A refusal changes nothing.
+        unsafe {
+            let thread = GetCurrentThread();
+            SetThreadPriority(thread, THREAD_PRIORITY_LOWEST);
+            SetThreadInformation(
+                thread,
+                ThreadPowerThrottling,
+                (&raw const throttle).cast(),
+                size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
+            );
+        }
+    }
+
+    #[cfg(not(any(target_vendor = "apple", windows)))]
     pub fn settle_current_thread() {}
 
-    /// Nothing to raise: only Apple platforms express a scheduling class here,
-    /// and on the others the equivalent is the platform's own audio policy.
-    #[cfg(not(target_vendor = "apple"))]
+    /// Above everything a game runs at: the mixer works in short bursts, and a
+    /// late one is a dropout.
+    #[cfg(windows)]
+    pub fn raise_current_thread() {
+        use windows_sys::Win32::System::Threading::*;
+        // SAFETY: as above.
+        unsafe {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        }
+    }
+
+    /// Nothing to raise: elsewhere the equivalent is the platform's own audio
+    /// policy.
+    #[cfg(not(any(target_vendor = "apple", windows)))]
     pub fn raise_current_thread() {}
 }

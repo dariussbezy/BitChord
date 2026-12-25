@@ -425,7 +425,7 @@ impl App {
         self.away_checked.set(Instant::now());
         let settings = store::settings();
         self.resting.set(settings.game_mode && system::game_running());
-        if let Some(volume) = system::app_volume() {
+        if let Some(volume) = system::app_volume().filter(|_| !settings.usb_dac) {
             // The volume mixer of Windows and this slider are one and the same.
             if (volume - settings.volume).abs() > 0.004 {
                 store().settings.volume = volume;
@@ -454,7 +454,7 @@ impl App {
         }
         let _ = window.show();
         *self.floating.borrow_mut() = Some(window);
-        system::polish_floating("BitChord Lyrics");
+        slint::Timer::single_shot(Duration::from_millis(60), || system::polish_floating("BitChord Lyrics"));
         let line = self.lyrics.borrow().line;
         self.push_floating_lines();
         if let (Some(window), Some(line)) = (&*self.floating.borrow(), line) {

@@ -67,9 +67,31 @@ struct Search {
     filter: usize,
     /// Moves with every keystroke; answers to older ones are dropped.
     serial: u64,
+    mixed: pages::Mixed,
     found: Option<Loaded>,
     suggestions: Vec<String>,
     trouble: Option<String>,
+}
+
+impl Search {
+    /// Takes one half of a mixed answer. A half that failed counts as empty
+    /// unless both did.
+    fn part<T: Default>(
+        &mut self,
+        place: impl FnOnce(&mut pages::Mixed, Option<T>),
+        result: crate::http::Result<T>,
+    ) {
+        let trouble = result.as_ref().err().map(|why| why.to_string());
+        place(&mut self.mixed, Some(result.unwrap_or_default()));
+        let page = self.mixed.page(self.text.trim());
+        let whole = self.mixed.songs.is_some() && self.mixed.rest.is_some();
+        let empty = self.mixed.songs.iter().all(Vec::is_empty) && self.mixed.rest.iter().all(|r| r.1.is_empty());
+        if !page.sections.is_empty() && !(empty && trouble.is_some()) {
+            self.found = Some(page);
+        } else if whole {
+            self.trouble = trouble;
+        }
+    }
 }
 
 type Answer = Box<dyn FnOnce(&Rc<App>, String)>;
@@ -237,7 +259,8 @@ impl App {
             let _ = w.show();
             w.window().set_minimized(false);
         });
-        system::polish_window("BitChord");
+        // Windows has the window a moment after it is asked for.
+        Timer::single_shot(Duration::from_millis(60), || system::polish_window("BitChord"));
         self.hurry();
     }
 
@@ -306,7 +329,9 @@ impl App {
             g.set_toast_on(true);
         });
         self.toast.start(TimerMode::SingleShot, Duration::from_millis(2600), || {
-            here(|app| drop(app.with(|w| w.global::<ui::App>().set_toast_on(false))))
+            here(|app| {
+                app.with(|w| w.global::<ui::App>().set_toast_on(false));
+            })
         });
     }
 
@@ -473,7 +498,9 @@ impl App {
 
     fn scroll_to(&self, at: f32) {
         // The rows must exist before the page can stand among them.
-        Timer::single_shot(Duration::ZERO, move || here(|app| drop(app.with(|w| w.global::<ui::App>().set_scroll(at)))));
+        Timer::single_shot(Duration::ZERO, move || here(|app| {
+                app.with(|w| w.global::<ui::App>().set_scroll(at));
+            }));
     }
 
     fn show_trouble(self: &Rc<Self>, why: &str) {
@@ -625,25 +652,47 @@ impl App {
                 }
             },
         );
+        if filter != Filter::All {
+            work(
+                move || pages::search(&text, filter, typing),
+                move |app, result| app.search_came(serial, |search| {
+                    match result {
+                        Ok(found) => search.found = Some(found),
+                        Err(why) => search.trouble = Some(why.to_string()),
+                    }
+                }),
+            );
+            return;
+        }
+        // The new words' answers replace the old page together, not in turns.
+        self.search.borrow_mut().mixed = pages::Mixed::default();
+        let words = text.clone();
         work(
-            move || pages::search(&text, filter, typing),
-            move |app, result| {
-                if app.search.borrow().serial != serial {
-                    return;
-                }
-                {
-                    let mut search = app.search.borrow_mut();
-                    (search.found, search.trouble) = match result {
-                        Ok(found) => (Some(found), None),
-                        Err(why) => (None, Some(why.to_string())),
-                    };
-                }
-                if app.page() == "search" {
-                    app.show_search();
-                    app.scroll_to(0.0);
-                }
-            },
+            move || pages::Mixed::ask_songs(&words, typing),
+            move |app, result| app.search_came(serial, |search| search.part(|m, r| m.songs = r, result)),
         );
+        work(
+            move || pages::Mixed::ask_rest(&text, typing),
+            move |app, result| app.search_came(serial, |search| search.part(|m, r| m.rest = r, result)),
+        );
+    }
+
+    fn search_came(self: &Rc<Self>, serial: u64, take: impl FnOnce(&mut Search)) {
+        if self.search.borrow().serial != serial {
+            return;
+        }
+        let first = {
+            let mut search = self.search.borrow_mut();
+            search.trouble = None;
+            take(&mut search);
+            search.mixed.songs.is_none() || search.mixed.rest.is_none()
+        };
+        if self.page() == "search" {
+            self.show_search();
+            if first {
+                self.scroll_to(0.0);
+            }
+        }
     }
 
     fn search_for(self: &Rc<Self>, words: &str) {
