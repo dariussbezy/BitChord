@@ -12,7 +12,7 @@ import Foundation
 /// the `App` scene takes its `@State` values from the same holder — so there is
 /// still exactly one of each. That matters for the player in particular: a second
 /// `PlaybackController` boots a second output stream and fights the first for the
-/// system's media slot, which is why `partySync` is not constructed inline either.
+/// system's media slot.
 ///
 /// A `static let` exists as soon as anything asks for it, which covers an intent
 /// performed during launch, before the first window has been made.

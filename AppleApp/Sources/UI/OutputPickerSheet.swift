@@ -217,30 +217,3 @@ private extension View {
             .contentShape(Rectangle())
     }
 }
-
-/// Opens the list from the player's toolbar.
-struct OutputPickerButton: View {
-    @State private var presented = false
-
-    private var symbol: String {
-        #if os(macOS)
-        CastManager.shared.isCasting ? "tv.and.hifispeaker.fill" : "airplayaudio"
-        #else
-        "tv.and.hifispeaker.fill"
-        #endif
-    }
-
-    var body: some View {
-        Button { presented = true } label: {
-            Label("Play On", systemImage: symbol)
-                .labelStyle(.iconOnly)
-                .foregroundStyle(CastManager.shared.isCasting ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-        }
-        .help("Choose where the music plays")
-        #if os(macOS)
-        .popover(isPresented: $presented, arrowEdge: .bottom) { OutputPickerSheet() }
-        #else
-        .sheet(isPresented: $presented) { OutputPickerSheet() }
-        #endif
-    }
-}

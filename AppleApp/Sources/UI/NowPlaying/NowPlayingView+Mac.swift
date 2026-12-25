@@ -167,9 +167,6 @@ extension NowPlayingView {
                 .frame(height: 32)
                 .modifier(MacBarGlass(shape: Capsule()))
             }
-
-            OutputPickerButton()
-                .buttonStyle(MacBarButtonStyle())
         }
         .foregroundStyle(.white)
         .padding(.leading, macFullScreen ? 16 : 92)

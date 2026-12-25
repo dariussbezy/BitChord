@@ -31,7 +31,6 @@ extension PlaybackController {
         // A manual Play supersedes interruption recovery. Otherwise the later
         // interruption-ended event can toggle already resumed audio back off.
         wasInterrupted = false
-        noteLocalIntent()
         startEngineIfNeeded()
         if state == .buffering {
             // Pausing a track that is still loading keeps the load: the bytes
@@ -271,7 +270,6 @@ extension PlaybackController {
     }
 
     func advanceToNext(userInitiated: Bool) {
-        if userInitiated { noteLocalIntent() }
         guard !queue.isEmpty else { return }
         let target: Int
         if let next = nextPlayableIndex(after: playingIndex) {
@@ -356,7 +354,6 @@ extension PlaybackController {
     }
 
     func previous() {
-        noteLocalIntent()
         if position > Self.backRestartsAfter {
             seek(to: 0)
             return
@@ -424,7 +421,6 @@ extension PlaybackController {
         guard requestedSeconds.isFinite else { return }
         var seconds = max(0, requestedSeconds)
         if duration > 0, duration.isFinite { seconds = min(seconds, duration) }
-        noteLocalIntent()
         // Queues and returns: the playhead is the engine's to move, and waiting
         // for it here would stall whatever thread asked — usually the main one.
         guard engineLoadedId == current?.id, engineLoadedId != nil else { return }

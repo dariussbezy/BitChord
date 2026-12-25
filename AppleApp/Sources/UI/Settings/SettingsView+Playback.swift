@@ -39,13 +39,6 @@ extension SettingsView {
                 }
             ))
         }
-        #if os(iOS)
-        rows.row("Play Alongside Other Apps", "mix", "background audio", "interrupt") {
-            Toggle("Play Alongside Other Apps", isOn: Binding(
-                get: { controller.mixWithOtherAudio }, set: { controller.setMixWithOtherAudio($0) }
-            ))
-        }
-        #endif
         rows.row("Auto-play on Bluetooth", "bluetooth", "auto", "play", "headphones", "speaker", "connect") {
             SettingsToggle("Auto-play on Bluetooth", detail: "Resumes playback when Bluetooth headphones or a speaker connect, unless you paused it yourself. While BitChord is open or in the background.", isOn: Binding(
                 get: { PlatformSettings.shared.getBoolean(key: "autoplay_on_bluetooth", default: false) },

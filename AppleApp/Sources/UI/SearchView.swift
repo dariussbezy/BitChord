@@ -1844,7 +1844,7 @@ struct SearchView: View {
                             } label: {
                                 SearchCategoryTile(category: category)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.card)
                         }
                     }
                 }

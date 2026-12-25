@@ -742,7 +742,7 @@ struct ShelfCardTap<Content: View>: View {
                 PushLink(destination: DetailView(browseId: browseId, initialTitle: card.title)) {
                     content
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.card)
             } else if let videoId = card.videoId, !videoId.isEmpty {
                 trackButton(videoId)
             } else {
@@ -772,7 +772,7 @@ struct ShelfCardTap<Content: View>: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.card)
     }
 }
 

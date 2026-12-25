@@ -31,6 +31,8 @@ struct GlassCircleButton: View {
                     Image(icon).resizable().scaledToFit().frame(width: 15, height: 15)
                 } else if let system {
                     Image(systemName: system).scaledFont(size: 15, weight: .semibold)
+                        .contentTransition(.symbolEffect(.replace))
+                        .symbolEffect(.bounce, options: .nonRepeating, value: selected)
                 }
             }
             .foregroundStyle(.white)
@@ -38,7 +40,7 @@ struct GlassCircleButton: View {
             // Glass, with upstream `CircleGlyph`'s lighter disc when active.
             .artworkGlass(in: Circle(), interactive: true, tint: selected ? .white.opacity(0.34) : nil)
             .contentShape(Circle())
-            .animation(.easeInOut(duration: 0.18), value: selected)
+            .animation(.easeInOut(duration: 0.22), value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -93,14 +95,3 @@ struct ToolbarVolumeSlider: View {
         }
     }
 }
-
-#if os(iOS)
-struct AirPlayRouteButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let view = AVRoutePickerView()
-        view.prioritizesVideoDevices = false
-        return view
-    }
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
-}
-#endif

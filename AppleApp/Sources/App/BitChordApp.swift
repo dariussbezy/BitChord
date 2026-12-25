@@ -16,25 +16,12 @@ struct BitChordApp: App {
     // rather than being built here: App Intents (Siri, Shortcuts, Spotlight) run
     // in this process with no scene to read an environment from, and they have to
     // reach these same instances. A second controller would open a second output
-    // stream and fight this one for the system's media slot (see the `partySync`
-    // note below), so the holder is the only place they are made.
+    // stream and fight this one for the system's media slot, so the holder is
+    // the only place they are made.
     @State private var controller = AppServices.shared.controller
     @State private var appModel = AppServices.shared.appModel
     @State private var auth = AppServices.shared.auth
     @State private var toast = ToastCenter()
-    @State private var party = PartyStore.shared
-    /// The one binding between a party and this device's player.
-    ///
-    /// Built in the launch task with *this* session's `PlaybackController`,
-    /// not constructed inline: a `@State` initialiser cannot reference its
-    /// sibling `controller`, and the old placeholder `PlaybackController()`
-    /// here booted a whole second engine every launch — a second output
-    /// stream, a second set of remote-command handlers, and on iOS a second
-    /// same-id MediaSession fighting the real one for the system slot.
-    /// Kept at the app rather than in a view because a party's lifetime is
-    /// the listener's and not a view's — most of listening together is the
-    /// screen being somewhere else.
-    @State private var partySync: PartySync?
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var downloadDelegate
@@ -89,7 +76,6 @@ struct BitChordApp: App {
                 .environment(appModel)
                 .environment(auth)
                 .environment(toast)
-                .environment(party)
                 .task {
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("--verify-queue") {
@@ -142,7 +128,6 @@ struct BitChordApp: App {
                     // scrobble accounts back off the Keychain to know which
                     // queued rows are still deliverable.
                     ScrobbleRetry.shared.flushAsync()
-                    PartySocket.register()
                     // Update checks are launch-level behavior rather than an About
                     // screen side effect. On iPhone and iPad this raises the update
                     // alert wherever the listener starts; on Mac the About row and
@@ -153,20 +138,6 @@ struct BitChordApp: App {
                     #else
                     _ = MacUpdateManager.shared
                     #endif
-                    // Before anything can reach the coordinator: it needs the platform
-                    // clock and somewhere to publish, and a coordinator that has
-                    // neither measures against a clock of zero and believes the answer.
-                    PartyStore.install()
-                    let binding = PartySync(controller: controller)
-                    partySync = binding
-                    party.attach(player: binding)
-                    // The player tells the party when the *listener* presses something,
-                    // so a press is not undone by the next frame still describing the
-                    // old transport. Wired here, once, because the controller outlives
-                    // every view and the party binding is replaced on each launch.
-                    controller.onLocalIntent = { [weak binding] in
-                        binding?.onLocalIntent()
-                    }
                     // Offer what is playing to the listener's other devices. The
                     // offer is (re)published when the answer can change — a new
                     // track, a play/pause, leaving the app; the playhead itself is
@@ -311,16 +282,6 @@ struct BitChordApp: App {
                         }
                         appModel.nowPlayingPresented = true
                     }
-                    // An invite is not joined on the spot: it is carried to the
-                    // Listen Together screen, which shows who is in the party before
-                    // a slot is committed. Same as upstream, where a link is consent
-                    // to *look*, not to join. The screen carries its own server editor,
-                    // so a link pointing at somebody else's server needs no trip
-                    // through Settings to get there.
-                    if JamInviteLink.shared.looksLikeInvite(value: url.absoluteString) {
-                        appModel.pendingPartyInvite = url.absoluteString
-                        appModel.listenTogetherPresented = true
-                    }
                     _ = MusicLink.shared.submitUrl(url: url.absoluteString)
                     consumeMusicLink(appModel: appModel, controller: controller)
                 }
@@ -370,7 +331,6 @@ struct BitChordApp: App {
                 .environment(appModel)
                 .environment(auth)
                 .environment(toast)
-                .environment(party)
                 .preferredColorScheme(appModel.preferredScheme)
         }
         .defaultSize(width: 1000, height: 760)
@@ -381,7 +341,6 @@ struct BitChordApp: App {
                 .environment(appModel)
                 .environment(auth)
                 .environment(toast)
-                .environment(party)
                 .preferredColorScheme(appModel.preferredScheme)
         }
         .windowStyle(.hiddenTitleBar)
@@ -396,7 +355,6 @@ struct BitChordApp: App {
                 .environment(appModel)
                 .environment(auth)
                 .environment(toast)
-                .environment(party)
         } label: {
             Image(systemName: controller.isPlaying ? "waveform" : "music.note")
                 // Static: a pulsing status item redraws the menu bar for as
@@ -413,7 +371,6 @@ struct BitChordApp: App {
                 .environment(appModel)
                 .environment(auth)
                 .environment(toast)
-                .environment(party)
                 .preferredColorScheme(appModel.preferredScheme)
                 .environment(\.locale, appModel.appLanguage.isEmpty ? .autoupdatingCurrent : Locale(identifier: appModel.appLanguage))
         }
@@ -492,21 +449,6 @@ final class AppModel {
     /// The first-run Automix models offer. Set by ``offerAutomixModelsIfNeeded()``
     /// and consumed by `RootView`.
     var automixModelsPresented = false
-    /// Listen Together, presented over whatever the listener was doing.
-    ///
-    /// Its own flag rather than a settings row, because a party invite is a request
-    /// to *look* at a party, and the screen that answers it has to be the one that
-    /// arrives — making somebody find Settings first would put a settings window
-    /// between a link and the thing the link is about.
-    var listenTogetherPresented = false
-    /// Who is listening, from inside the player.
-    ///
-    /// Its own flag rather than a sheet hung off the playback pill, because the pill
-    /// is built twice — once per platform — and two sheets on it means two sheets
-    /// fighting over the same presentation.
-    var partyMembersPresented = false
-    /// An invite link that arrived from outside, waiting to be looked at.
-    var pendingPartyInvite: String?
     var focusSearch = false
     var pendingSearchQuery: String?
     /// Whether the iPad's search button is open as a pill. The floating tab

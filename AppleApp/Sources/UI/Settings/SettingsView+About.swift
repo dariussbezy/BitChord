@@ -37,6 +37,9 @@ extension SettingsView {
         }
 
         rows.group()
+        rows.row("Energy Use", "battery", "heat", "hot", "cpu", "gpu", "power", "diagnostics", "consumption") {
+            SettingsLink("Energy Use") { EnergyReportView() }
+        }
         rows.row("Diagnostic Reports", "debug", "log", "problem", "bug") {
             SettingsLink("Diagnostic Reports") { DiagnosticReportsView() }
         }
@@ -90,12 +93,6 @@ extension SettingsView {
             SettingsLink("Accounts") {
                 AccountIntegrationsView(loginPresented: $loginPresented, discordPresented: $discordPresented)
             }
-        }
-    }
-
-    func buildListenTogetherRows(_ rows: inout SettingsRows) {
-        rows.row("Listen Together", "party", "jam", "invite", "party code", "in sync", "friends") {
-            SettingsLink("Listen Together") { ListenTogetherView() }
         }
     }
 

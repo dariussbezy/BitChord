@@ -897,6 +897,7 @@ struct OutputDeviceSheet: View {
                             set: { controller.sliderVolume = $0 }
                         ), in: 0...1)
                         .disabled(controller.volumeSliderDisabled)
+                        .followsSystemVolume()
                         .accessibilityLabel("Volume")
                         .accessibilityHint(controller.volumeSliderDisabledReason.map { Text($0) } ?? Text(""))
                         .help(controller.volumeSliderDisabledReason ?? "")

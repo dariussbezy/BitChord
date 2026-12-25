@@ -159,11 +159,11 @@ extension NowPlayingView {
                         // Puts the words under the header's own leading edge.
                         .padding(.horizontal, pane == .lyrics && !isIPad ? 12 : 0)
                         .playerChrome()
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .transition(motionReduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .offset(y: 48)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .animation(.snappy(duration: 0.28), value: pane)
+            .animation(motionReduced ? .easeInOut(duration: 0.2) : PlayerMotion.pane, value: pane)
             // Additive sleeve swipe; the pane buttons stay the primary control.
             .modifier(StageSwipe(pane: $pane))
         }
@@ -267,15 +267,6 @@ extension NowPlayingView {
                 if presents { cardMounted = true; return }
                 try? await Task.sleep(for: .milliseconds(650))
                 if !Task.isCancelled { cardMounted = false }
-            }
-            .overlay(alignment: .top) {
-                if hero, !up, let caption = playbackOriginCaption {
-                    Text(caption)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .shadow(color: .black.opacity(0.55), radius: 5, y: 1)
-                        .padding(.top, 22)
-                }
             }
             .padding(.top, hero ? 0 : 12)
             .padding(.bottom, hero ? 0 : 20)
@@ -446,25 +437,21 @@ extension NowPlayingView {
                 currentLyricStrip
                     .transition(.opacity.animation(.easeInOut(duration: 0.2)))
             }
-            // The playback-origin caption rides in the timestamp row, on the
-            // main player only, still hidden by `hide_song_status`.
-            positionControls(showsStatus: pane == .main)
+            positionControls
                 .padding(.horizontal, 32)
             playerTransport
-            // The volume capsule between transport and toggles, flanked by
-            // speaker icons in the hairline style of `ThinSlider`. Gone when
-            // `hide_volume_bar` is on, the same as upstream.
+            // Gone when `hide_volume_bar` is on, the same as upstream.
             if !controller.hideVolumeBar {
                 if volumeSpansActionGlyphs {
                     // Ends at the Lyrics glyph's left edge and Up Next's
                     // right, measured on the same width as the action row.
                     GeometryReader { geometry in
-                        volumeRow(hugsGlyphs: true)
+                        PlayerVolumeRow(hugsGlyphs: true)
                             .padding(.horizontal, actionGlyphInkInset(width: geometry.size.width))
                     }
-                    .frame(height: 16)
+                    .frame(height: 30)
                 } else {
-                    deckVolumeRow
+                    PlayerVolumeRow()
                         .padding(.horizontal, 32)
                 }
             }
@@ -486,7 +473,7 @@ extension NowPlayingView {
                 ], startPoint: .top, endPoint: .bottom)
                 .opacity(raw ? 0 : 1)
                 // In step with the blur it sits over.
-                .animation(raw ? .easeInOut(duration: 0.25).delay(0.2) : .easeOut(duration: 0.1), value: raw)
+                .animation(raw ? PlayerMotion.backdropReturn : .easeOut(duration: 0.12), value: raw)
             }
             .ignoresSafeArea(edges: .bottom)
             .allowsHitTesting(false)

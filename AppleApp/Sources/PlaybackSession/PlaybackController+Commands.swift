@@ -159,7 +159,6 @@ extension PlaybackController {
     func syncSkipMixEnabled() {
         let enabled = automixEnabled
             && automixOnSkipEnabled
-            && !PartyStore.shared.inParty
             && repeatMode != .one
         engine.setSkipMixEnabled(enabled: enabled)
     }

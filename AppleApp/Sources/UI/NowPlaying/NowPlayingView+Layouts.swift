@@ -86,9 +86,9 @@ extension NowPlayingView {
                         )
                         .ignoresSafeArea()
                         .opacity(blurred ? 1 : 0)
-                        .animation(blurred ? .easeOut(duration: 0.1) : .easeInOut(duration: 0.25).delay(0.2), value: blurred)
+                        .animation(blurred ? .easeOut(duration: 0.12) : PlayerMotion.backdropReturn, value: blurred)
                     }
-                    .animation(.easeInOut(duration: 0.28), value: pane)
+                    .animation(PlayerMotion.pane, value: pane)
 
                     // One decision, then one of two arrangements. The
                     // cross-fade is bound to `pane` rather than to the shape,
@@ -114,13 +114,13 @@ extension NowPlayingView {
                             HeroCrown(entry: controller.current, width: geo.size.width, inset: geo.safeAreaInsets.top)
                                 .opacity(pane == .main ? 1 : 0)
                                 .animation(
-                                    pane == .main ? .easeInOut(duration: 0.2).delay(0.15) : .easeOut(duration: 0.1),
+                                    pane == .main ? PlayerMotion.backdropReturn : .easeOut(duration: 0.12),
                                     value: pane == .main
                                 )
                         }
                     }
                     #endif
-                    .animation(isIPad ? .easeInOut(duration: 0.22) : nil, value: pane)
+                    .animation(isIPad ? .smooth(duration: 0.36) : nil, value: pane)
                     // A phone turning to landscape with the inline video on the
                     // main pane opens the full-screen player; turning back
                     // closes it when the rotation opened it.
@@ -191,8 +191,8 @@ extension NowPlayingView {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: lyricsControlsOpen)
-        .animation(.easeInOut(duration: 0.22), value: queuePlaybackDeckVisible)
+        .animation(PlayerMotion.deck, value: lyricsControlsOpen)
+        .animation(PlayerMotion.deck, value: queuePlaybackDeckVisible)
     }
 
     /// The two-column player: the sleeve and the deck on the left, the open pane
@@ -251,7 +251,7 @@ extension NowPlayingView {
             }
             .frame(maxWidth: .infinity)
             .playerChrome()
-            .animation(.easeInOut(duration: 0.2), value: pane)
+            .animation(.smooth(duration: 0.36), value: pane)
         }
         .frame(maxWidth: PlayerLayout.landscapeMaxWidth)
         .frame(maxWidth: .infinity)
@@ -299,21 +299,9 @@ extension NowPlayingView {
 
                     #if os(iOS)
                     if !controller.hideVolumeBar {
-                        deckVolumeRow
+                        PlayerVolumeRow()
                             .padding(.horizontal, 12)
                     }
-                    #endif
-                    // The pane-reactive pill lives on every platform: queue
-                    // modes in the queue pane, output/party elsewhere. It used
-                    // to sit inside the iOS gate below, so macOS never showed
-                    // it at all.
-                    actionRowPill
-                    #if os(iOS)
-                    Text(outputCaption)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.62))
-                        .lineLimit(1)
-                        .accessibilityLabel(outputCaption)
                     #endif
                 }
                 .frame(maxWidth: leftColumnMaximum - 40)
@@ -356,7 +344,7 @@ extension NowPlayingView {
                 .padding(.bottom, 12)
                 .playerChrome()
         }
-        .animation(.easeInOut(duration: 0.2), value: pane)
+        .animation(.smooth(duration: 0.36), value: pane)
     }
 
     private var landscapePaneSwitcher: some View {
@@ -366,10 +354,7 @@ extension NowPlayingView {
         // tapping the highlighted pane returns to the main player, so the
         // switcher can always reach the neither-selected state.
         HStack(spacing: 18) {
-            actionGlyph(.bchLyrics, selected: pane == .lyrics, label: String(localized: "Lyrics")) {
-                Haptics.play(.expand)
-                pane = pane == .lyrics ? .main : .lyrics
-            }
+            lyricsActionGlyph
             queueActionGlyph
         }
     }

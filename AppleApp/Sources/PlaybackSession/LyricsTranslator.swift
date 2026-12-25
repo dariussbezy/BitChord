@@ -147,7 +147,7 @@ final class LyricsTranslator {
         case .ready:
             guard shown == asked else { return nil }
             return translating ? String(localized: "Translated to \(targetName)") : String(localized: "Romanized")
-        case .same: return translating ? String(localized: "Already in \(targetName)") : String(localized: "Already in Latin script")
+        case .same: return translating ? String(localized: "Already in \(targetName)") : nil
         case .failed: return translating ? String(localized: "Couldn't translate these lyrics") : String(localized: "Couldn't romanize these lyrics")
         }
     }

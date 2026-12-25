@@ -9,9 +9,9 @@ import UIKit
 /// Now Playing), title/artist, transport. The pill is **always visible** —
 /// with nothing playing it shows the empty state, exactly as Music keeps its
 /// bottom pill around. The macOS variant floats over the content column and
-/// carries Music's full cluster: shuffle / prev / play / next / repeat and the
-/// party on the left, the now-playing slot in the middle, the lyrics and queue
-/// panels, track actions, volume and AirPlay on the right.
+/// carries Music's full cluster: shuffle / prev / play / next / repeat on the
+/// left, the now-playing slot in the middle, the lyrics and queue panels, track
+/// actions and volume on the right.
 struct PlaybackPill: View {
     /// Squeezed between the tab button and Search after the iPhone's tab bar
     /// minimizes on scroll (iOS 26's inline bottom accessory, as in Music).
@@ -20,6 +20,7 @@ struct PlaybackPill: View {
     @Environment(PlaybackController.self) private var controller
     @Environment(AppModel.self) private var appModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
     @Environment(\.macInspectorSelection) private var inspector
     #endif
@@ -58,6 +59,8 @@ struct PlaybackPill: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @GestureState private var pillDrag = PillDragState()
     @State private var lockedPillDrag: (start: CGPoint, axis: PillDragAxis)?
+    /// Skips made with the pill's own key, which set its arrows running.
+    @State private var skips = 0
     private var isRegularWidth: Bool { horizontalSizeClass == .regular }
     private var pillPullLift: CGFloat {
         guard pillDrag.axis == .vertical, pillDrag.translation.height < 0 else { return 0 }
@@ -75,7 +78,13 @@ struct PlaybackPill: View {
             } label: {
                 HStack(spacing: inline ? 8 : 10) {
                     artworkOrPlaceholder
-                    info
+                    // The old words blur away as the new ones come in.
+                    ZStack(alignment: .leading) {
+                        info
+                            .id(controller.current?.id)
+                            .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(.blurReplace))
+                    }
+                    .animation(.smooth(duration: 0.36), value: controller.current?.id)
                     Spacer(minLength: 4)
                 }
                 .contentShape(Rectangle())
@@ -93,7 +102,6 @@ struct PlaybackPill: View {
         .padding(.horizontal, inline ? 8 : 12)
         .padding(.vertical, inline ? 4 : 8)
         .modifier(MiniPlayerChrome(fill: chromeFill, reduceTransparency: reduceTransparency || reduceBlur))
-        .overlay(alignment: .bottom) { progressHairline.clipShape(Capsule()) }
         .contentShape(.rect)
         // Long press: what is coming next. Upstream's mini player answers a long
         // press with the queue, and on a phone the pill has no queue button beside
@@ -151,10 +159,6 @@ struct PlaybackPill: View {
                         return
                     }
                     guard abs(dx) >= 72 else { return }
-                    guard !PartyStore.shared.state.controlsLocked else {
-                        Haptics.play(.tap)
-                        return
-                    }
                     if dx < 0 {
                         guard controller.canPlayNext else { return }
                         Haptics.play(.skipNext)
@@ -241,8 +245,6 @@ struct PlaybackPill: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(controller.repeatMode == .off ? .primary : Color.accentColor)
                 .help(controller.repeatMode == .one ? "Repeat one" : controller.repeatMode == .all ? "Repeat all" : "Repeat off")
-
-                partyButton
             }
             .leftToRightAlways()
             .foregroundStyle(.primary)
@@ -254,7 +256,7 @@ struct PlaybackPill: View {
             .frame(minWidth: tight ? 140 : 180, maxWidth: 360)
 
             // Right cluster, in the official desktop order: like, track
-            // actions, lyrics, queue, Connect, volume, AirPlay.
+            // actions, lyrics, queue, Connect, volume.
             HStack(spacing: 2) {
                 if !compact {
                     likeButton
@@ -274,9 +276,6 @@ struct PlaybackPill: View {
                 if !controller.hideVolumeBar {
                     volumeButton
                 }
-                OutputPickerButton()
-                    .buttonStyle(.plain)
-                    .frame(width: 32, height: 32)
             }
         }
         .padding(.horizontal, 14)
@@ -544,63 +543,6 @@ struct PlaybackPill: View {
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    // MARK: - The party
-
-    /**
-     * Who is listening, and the way in when nobody is.
-     *
-     * A person glyph and nothing else, on the same reasoning as the rest of this
-     * pill: the pill is a row of transport glyphs, and anything that is not transport
-     * belongs in the player. But the *count* does belong here, because this is where
-     * a listener looks to find out whether anybody else is listening at all, and the
-     * alternative — opening the player to discover it — is a step for a fact.
-     *
-     * Highlighted when in a party, so the pill says "you are not playing this on your
-     * own" at a glance. Upstream does the same, and for the same reason.
-     */
-    private var partyButton: some View {
-        let party = PartyStore.shared
-        return Button {
-            if party.inParty {
-                // Who is here, rather than the screen that manages it: there is
-                // nothing to create or join once there is a party, and a listener who
-                // is already playing wants to know who else is here rather than go
-                // and manage anything.
-                appModel.partyMembersPresented = true
-            } else {
-                appModel.listenTogetherPresented = true
-            }
-        } label: {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: "person.2.fill")
-                    .scaledFont(size: 15, weight: .semibold)
-                    .frame(width: 32, height: 32)
-                    .contentShape(.rect)
-                if party.inParty, party.state.members.count > 1 {
-                    Text("\(party.state.members.count)")
-                        .scaledFont(size: 9, weight: .bold)
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 3)
-                        .background(Color.accentColor, in: Capsule())
-                        .offset(x: 4, y: -2)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(party.inParty ? Color.accentColor : .secondary)
-        .help(partyHelp(party))
-        .accessibilityLabel(partyHelp(party))
-    }
-
-    /// Spoken, the count is the whole point of the control; drawn, it would cost the
-    /// pill its symmetry for something the badge already says.
-    private func partyHelp(_ party: PartyStore) -> String {
-        guard party.inParty else { return String(localized: "Listen together") }
-        let count = party.state.members.count
-        return count > 1 ? String(localized: "Listening together · \(count)") : String(localized: "Listening together")
-    }
-
     /// Track actions open as a native menu anchored to this button. It stays tied
     /// to the mini player instead of becoming a detached player-sized overlay.
     @ViewBuilder
@@ -710,20 +652,6 @@ struct PlaybackPill: View {
         }
         #endif
         return AnyShapeStyle(.ultraThinMaterial)
-    }
-
-    /// Progress hairline hugging the iOS mini-player's bottom edge.
-    private var progressHairline: some View {
-        GeometryReader { geo in
-            let progress = controller.duration > 0
-                ? min(max(controller.positionSecond / controller.duration, 0), 1)
-                : 0
-            Capsule()
-                .fill(.tertiary)
-                .frame(width: geo.size.width * progress, height: 2)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-        }
-        .allowsHitTesting(false)
     }
 
     #if os(iOS)
@@ -843,36 +771,27 @@ struct PlaybackPill: View {
                 Haptics.play(controller.isPlaying ? .pause : .resume)
                 controller.togglePlayPause()
             } label: {
-                if controller.isBuffering {
-                    ProgressView().controlSize(.small).frame(width: 22, height: 22)
-                } else {
-                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                        .scaledFont(size: 20, weight: .semibold)
-                }
+                PlayPauseGlyph(playing: controller.isPlaying, buffering: controller.isBuffering, size: 20)
+                    .frame(width: inline ? 34 : 40, height: inline ? 34 : 40)
+                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .frame(width: inline ? 34 : 40, height: inline ? 34 : 40)
+            .buttonStyle(PlayerPressStyle(disc: inline ? 34 : 40, tint: .primary))
             .disabled(controller.current == nil && !controller.isBuffering)
             .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
 
             Button {
                 Haptics.play(.skipNext)
+                skips += 1
                 controller.next()
             } label: {
-                Image(systemName: "forward.fill")
-                    .scaledFont(size: 19, weight: .semibold)
+                SkipGlyph(forward: true, size: 15, trigger: skips)
+                    .frame(width: inline ? 34 : 40, height: inline ? 34 : 40)
+                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .frame(width: inline ? 34 : 40, height: inline ? 34 : 40)
-            .foregroundStyle(
-                PartyStore.shared.state.controlsLocked ? Color.primary.opacity(0.3) : Color.primary
-            )
-            .disabled(!controller.canPlayNext || PartyStore.shared.state.controlsLocked)
+            .buttonStyle(PlayerPressStyle(disc: inline ? 34 : 40, tint: .primary))
+            .opacity(controller.canPlayNext ? 1 : 0.3)
+            .disabled(!controller.canPlayNext)
             .accessibilityLabel("Next")
-
-            if !inline {
-                partyButton.frame(width: 40, height: 40)
-            }
         }
         .leftToRightAlways()
         .foregroundStyle(.primary)
@@ -924,10 +843,7 @@ struct PlaybackPill: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(
-                PartyStore.shared.state.controlsLocked ? Color.primary.opacity(0.3) : Color.primary
-            )
-            .disabled(!controller.canPlayNext || PartyStore.shared.state.controlsLocked)
+            .disabled(!controller.canPlayNext)
             .accessibilityLabel("Next")
         }
         .leftToRightAlways()
@@ -961,13 +877,6 @@ struct PlaybackPill: View {
                 .sheet(isPresented: $connectPresented) {
                     ConnectDevicesSheet()
                 }
-
-            AirPlayRouteButton()
-                .frame(width: 22, height: 22)
-                .frame(width: 32, height: 32)
-                .accessibilityLabel("AirPlay")
-
-            partyButton.frame(width: 32, height: 32)
         }
     }
     #endif

@@ -71,6 +71,17 @@ extension SettingsView {
         #else
         rows.group("Output")
         #endif
+        rows.row("Audio Output", "airplay", "bluetooth", "speaker", "headphones", "volume", "route") {
+            Button("Audio Output…") { showingOutput = true }
+        }
+        rows.row("Play On", "chromecast", "google cast", "tv", "speakers", "device") {
+            Button("Play On…") { showingPlayOn = true }
+                #if os(macOS)
+                .popover(isPresented: $showingPlayOn, arrowEdge: .bottom) { OutputPickerSheet() }
+                #else
+                .sheet(isPresented: $showingPlayOn) { OutputPickerSheet() }
+                #endif
+        }
         rows.row("Match Sample Rate", "hz", "resampling", "source sample rate", "clock") {
             SettingsToggle("Match Sample Rate", detail: "Plays each song at its own rate when the output allows it", isOn: $matchSourceRate)
         }

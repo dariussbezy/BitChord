@@ -1404,10 +1404,10 @@ private struct TopPickCard: View {
                 PushLink(destination: DetailView(browseId: browseId, initialTitle: pick.title)) {
                     cardContent
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.card)
             } else {
                 Button(action: onTap) { cardContent }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.card)
                     .disabled(isLoading)
             }
         }

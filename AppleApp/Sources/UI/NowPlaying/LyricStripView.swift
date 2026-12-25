@@ -19,7 +19,7 @@ import BitChordShared
 /// Visual constants for the compact strip, scaled down from `LyricStyle`
 /// (which is tuned for the 34 pt full-pane rows).
 enum LyricStripStyle {
-    static let settle = Animation.timingCurve(0.41, 0, 0.12, 0.99, duration: 0.35)
+    static let settle = Animation.smooth(duration: 0.45)
     static let unsungAlpha = 0.40
     static let wordRise: CGFloat = 1.5
     static let glowAlpha = 0.5
@@ -67,8 +67,8 @@ struct LyricStripView: View {
         reduceMotion
             ? .opacity.animation(.easeInOut(duration: 0.25))
             : .asymmetric(
-                insertion: .opacity.combined(with: .offset(y: 10)),
-                removal: .opacity.combined(with: .offset(y: -10))
+                insertion: AnyTransition(.blurReplace(.downUp)).combined(with: .offset(y: 12)),
+                removal: AnyTransition(.blurReplace(.downUp)).combined(with: .offset(y: -12))
             ).animation(LyricStripStyle.settle)
     }
 

@@ -107,7 +107,12 @@ final class CastManager {
         let wasCasting = isCasting
         tearDown()
         guard wasCasting, let controller else { return }
+        #if os(iOS)
+        // The slider is the phone's again.
+        SystemVolume.shared.refresh()
+        #else
         setVolume(localVolume, on: controller)
+        #endif
         controller.returnFromReceiver(at: at, playing: resumeHere && playing)
     }
 

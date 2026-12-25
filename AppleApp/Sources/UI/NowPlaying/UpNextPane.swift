@@ -664,7 +664,8 @@ struct UpNextPane: View {
                     .background(Capsule().fill(controller.shuffleEnabled ? Color.white.opacity(0.24) : .white.opacity(0.14)))
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(disc: nil, pressedScale: 0.92))
+            .animation(.smooth(duration: 0.25), value: controller.shuffleEnabled)
             .accessibilityLabel("Shuffle")
             .accessibilityValue(controller.shuffleEnabled ? "On" : "Off")
             .accessibilityAddTraits(controller.shuffleEnabled ? [.isButton, .isSelected] : .isButton)
@@ -686,7 +687,8 @@ struct UpNextPane: View {
                     .contentShape(Capsule())
                     .contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(disc: nil, pressedScale: 0.92))
+            .animation(.smooth(duration: 0.25), value: controller.repeatMode)
             .accessibilityLabel("Repeat")
             .accessibilityValue(repeatAccessibilityValue)
             .accessibilityAddTraits(controller.repeatMode != .off ? [.isButton, .isSelected] : .isButton)
@@ -705,7 +707,8 @@ struct UpNextPane: View {
                     .background(Capsule().fill(controller.autoplayEnabled ? Color.white.opacity(0.24) : .white.opacity(0.14)))
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(disc: nil, pressedScale: 0.92))
+            .animation(.smooth(duration: 0.25), value: controller.autoplayEnabled)
             .accessibilityLabel("AutoPlay")
             .accessibilityValue(controller.autoplayEnabled ? "On" : "Off")
             .accessibilityAddTraits(controller.autoplayEnabled ? [.isButton, .isSelected] : .isButton)
@@ -725,7 +728,8 @@ struct UpNextPane: View {
                     .background(Capsule().fill(controller.automixEnabled ? Color.white.opacity(0.24) : .white.opacity(0.14)))
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(disc: nil, pressedScale: 0.92))
+            .animation(.smooth(duration: 0.25), value: controller.automixEnabled)
             .accessibilityLabel("AutoMix")
             .accessibilityValue(controller.automixEnabled ? "On" : "Off")
             .accessibilityAddTraits(controller.automixEnabled ? [.isButton, .isSelected] : .isButton)

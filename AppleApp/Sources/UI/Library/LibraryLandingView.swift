@@ -803,7 +803,7 @@ struct LikedMusicTile: View {
             .frame(width: side, alignment: .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.card)
         .modifier(MacCardHoverLift())
         .accessibilityLabel("Liked Music")
     }

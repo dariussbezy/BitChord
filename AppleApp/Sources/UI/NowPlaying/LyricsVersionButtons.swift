@@ -1,7 +1,8 @@
 import SwiftUI
 import BitChordShared
 
-/// Romanize and translate, at the two foot corners of the lyrics.
+/// Translate, at a foot corner of the lyrics, and romanize at the other when
+/// the words are in a script that has a romanization.
 ///
 /// The first tap fetches a version and shows it under the original words; the
 /// next hides it. Holding the translate button picks the language.
@@ -11,10 +12,14 @@ struct LyricsVersionButtons: View {
     /// Empty while there is nothing to translate.
     let lines: [LyricLineDto]
     @State private var choosingLanguage = false
+    @State private var romanizable = false
 
     var body: some View {
         HStack {
-            button(.romanize, symbol: "globe", label: String(localized: "Romanize Lyrics"))
+            if romanizable {
+                button(.romanize, symbol: "textformat.abc", label: String(localized: "Romanize Lyrics"))
+                    .transition(.opacity)
+            }
             Spacer()
             button(.translate, symbol: "translate", label: String(localized: "Translate Lyrics"))
                 .contextMenu {
@@ -24,11 +29,19 @@ struct LyricsVersionButtons: View {
         }
         .padding(.horizontal, 6)
         .disabled(lines.isEmpty)
+        .task(id: WordsKey(track: trackId, count: lines.count)) {
+            romanizable = translator.canRomanize(lines: lines)
+        }
         .sheet(isPresented: $choosingLanguage) {
             LyricsLanguageSheet(translator: translator) {
                 translator.languageChanged(trackId: trackId, lines: lines)
             }
         }
+    }
+
+    private struct WordsKey: Equatable {
+        let track: String
+        let count: Int
     }
 
     private func button(_ mode: LyricsTranslator.Mode, symbol: String, label: String) -> some View {
@@ -139,13 +152,23 @@ struct LyricsSkeleton: View {
 /// Lets the words fade out at the top and foot of the page, where a hard edge
 /// used to cut through a line.
 struct LyricsEdgeFade: View {
+    var top: CGFloat = 20
     var foot: CGFloat = 44
+
+    /// Eased at both ends, so there is no line where the fade sets in.
+    private static let ramp: [Gradient.Stop] = [
+        .init(color: .clear, location: 0),
+        .init(color: .black.opacity(0.16), location: 0.25),
+        .init(color: .black.opacity(0.5), location: 0.5),
+        .init(color: .black.opacity(0.84), location: 0.75),
+        .init(color: .black, location: 1),
+    ]
 
     var body: some View {
         VStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
+            LinearGradient(stops: Self.ramp, startPoint: .top, endPoint: .bottom).frame(height: top)
             Color.black
-            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: foot)
+            LinearGradient(stops: Self.ramp, startPoint: .bottom, endPoint: .top).frame(height: foot)
         }
     }
 }

@@ -236,7 +236,7 @@ struct HeroArtwork: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .onAppear {
-            withAnimation(.easeInOut(duration: 0.25).delay(0.2)) { settled = true }
+            withAnimation(PlayerMotion.backdropReturn) { settled = true }
         }
     }
 }

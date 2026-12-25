@@ -124,6 +124,8 @@ struct SettingsView: View {
     /// The page pushed from the iPhone's list.
     @State private var openSection: SettingsSection?
     @State var showingPipeline = false
+    @State var showingOutput = false
+    @State var showingPlayOn = false
     /// The track the saved quality was last applied to by hand.
     @State var qualityAppliedTo: String?
     /// The pages open in the detail column. Held here so that choosing a
@@ -182,6 +184,7 @@ struct SettingsView: View {
         } message: {
             Text("Artwork downloads again as you browse.")
         }
+        .sheet(isPresented: $showingOutput) { OutputDeviceSheet() }
         .sheet(isPresented: $showingPipeline) {
             NavigationStack {
                 AudioPipelineSheet()
@@ -313,7 +316,7 @@ struct SettingsView: View {
     /// The pages of Settings. Raw values are the names deep links use, so they
     /// outlive the titles.
     enum SettingsSection: String, CaseIterable, Identifiable {
-        case account, listenTogether
+        case account
         case sources, audioQuality, playback, transitions, lyrics
         case appearance, nowPlaying
         case downloads, yourData
@@ -324,7 +327,7 @@ struct SettingsView: View {
         /// The list's own grouping: you, what plays, how it looks, what is
         /// kept, and the rest.
         static let grouped: [[SettingsSection]] = [
-            [.account, .listenTogether],
+            [.account],
             [.sources, .audioQuality, .playback, .transitions, .lyrics],
             [.appearance, .nowPlaying],
             [.downloads, .yourData],
@@ -334,7 +337,6 @@ struct SettingsView: View {
         var title: String {
             switch self {
             case .account: return String(localized: "Accounts")
-            case .listenTogether: return String(localized: "Listen Together")
             case .sources: return String(localized: "Sources")
             case .audioQuality: return String(localized: "Audio")
             case .playback: return String(localized: "Playback")
@@ -352,7 +354,6 @@ struct SettingsView: View {
         var systemImage: String {
             switch self {
             case .account: return "person.crop.circle"
-            case .listenTogether: return "person.2"
             case .sources: return "square.stack.3d.up"
             case .audioQuality: return "hifispeaker"
             case .playback: return "play.circle"
@@ -390,7 +391,6 @@ struct SettingsView: View {
         var rows = SettingsRows(query: search, sectionTitle: section.title)
         switch section {
         case .account: buildAccountRows(&rows)
-        case .listenTogether: buildListenTogetherRows(&rows)
         case .sources: buildSourcesRows(&rows)
         case .audioQuality: buildAudioRows(&rows)
         case .playback: buildPlaybackRows(&rows)
@@ -408,14 +408,12 @@ struct SettingsView: View {
 
     // MARK: - Pages
 
-    /// A page. Four of them are screens of their own; the rest are groups of rows.
+    /// A page. Two of them are screens of their own; the rest are groups of rows.
     @ViewBuilder
     private func page(_ section: SettingsSection) -> some View {
         switch section {
         case .account:
             AccountIntegrationsView(loginPresented: $loginPresented, discordPresented: $discordPresented).settingsPage()
-        case .listenTogether:
-            ListenTogetherView().settingsPage()
         case .sources:
             SourcesView().settingsPage()
         default:

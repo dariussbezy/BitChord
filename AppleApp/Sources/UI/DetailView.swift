@@ -1039,7 +1039,7 @@ struct DetailView: View {
                 PushLink(destination: DetailView(browseId: id, initialTitle: card.title)) {
                     latestReleaseBody(card)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.card)
             } else {
                 latestReleaseBody(card)
             }
@@ -1856,7 +1856,7 @@ private struct PlayCircle: View {
             .frame(width: size, height: size)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.card)
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
         .help(isPlaying ? "Pause" : "Play")
     }
@@ -1899,7 +1899,7 @@ private struct PlayPill: View {
             }
             .shadow(color: .black.opacity(0.20), radius: 6, y: 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.card)
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
         .help(isPlaying ? "Pause" : "Play")
     }

@@ -220,9 +220,10 @@ struct NowPlayingMorePopover: View {
     @Binding var isPresented: Bool
     @Binding var showSpeedPitch: Bool
     @Binding var showLyricsOffset: Bool
-    @Binding var showPipeline: Bool
-    @Binding var showOutputDevice: Bool
+    @Binding var showLyricsSources: Bool
     @Binding var showMixView: Bool
+    /// Starts picking lines for a share card; nil without lyrics.
+    var onShareLyrics: (() -> Void)?
 
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
@@ -375,10 +376,6 @@ struct NowPlayingMorePopover: View {
                         controller.skipToBestPart()
                     }
                 }
-                popoverRow("Track Log…", systemImage: "info.circle") {
-                    toast.showTrackLog(entry)
-                }
-
                 // Inline expandable Sleep Timer.
                 PopoverMenuRow(
                     title: controller.sleepTimerStatus.map { "Sleep timer · \($0)" } ?? "Sleep timer",
@@ -420,11 +417,11 @@ struct NowPlayingMorePopover: View {
                         DispatchQueue.main.async { showLyricsOffset = true }
                     }
                 }
-                popoverRow("Audio Output…", systemImage: "headphones") {
-                    DispatchQueue.main.async { showOutputDevice = true }
+                popoverRow("Lyrics Source…", systemImage: "text.badge.checkmark") {
+                    DispatchQueue.main.async { showLyricsSources = true }
                 }
-                popoverRow("Audio Pipeline…", systemImage: "waveform.path.ecg") {
-                    DispatchQueue.main.async { showPipeline = true }
+                if let onShareLyrics {
+                    popoverRow("Share Lyrics…", systemImage: "quote.bubble") { onShareLyrics() }
                 }
             }
             .padding(8)
@@ -568,16 +565,16 @@ private struct PopoverMenuRow: View {
 /// the native floating menu card on both iOS and macOS — no sheet, no
 /// scroll-offset bugs.
 ///
-/// Sheet-presenting rows (Speed & Pitch, Lyrics Offset, Audio Output, Audio
-/// Pipeline) set a `Binding` the caller owns, dispatched async so the menu
+/// Sheet-presenting rows (Speed & Pitch, Lyrics Offset, Lyrics Source) set a `Binding` the caller owns, dispatched async so the menu
 /// finishes dismissing before the sheet presents.
 struct NowPlayingMoreMenuContent: View {
     let entry: QueueEntry
     @Binding var showSpeedPitch: Bool
     @Binding var showLyricsOffset: Bool
-    @Binding var showPipeline: Bool
-    @Binding var showOutputDevice: Bool
+    @Binding var showLyricsSources: Bool
     @Binding var showMixView: Bool
+    /// Starts picking lines for a share card; nil without lyrics.
+    var onShareLyrics: (() -> Void)?
 
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
@@ -690,9 +687,6 @@ struct NowPlayingMoreMenuContent: View {
                 controller.skipToBestPart()
             }
         }
-        Button("Track Log…", systemImage: "info.circle") {
-            toast.showTrackLog(entry)
-        }
         SleepTimerMenu()
         // The same popup "Mixing" opens mid-blend, on the transition still to
         // come.
@@ -709,11 +703,11 @@ struct NowPlayingMoreMenuContent: View {
                 DispatchQueue.main.async { showLyricsOffset = true }
             }
         }
-        Button("Audio Output…", systemImage: "headphones") {
-            DispatchQueue.main.async { showOutputDevice = true }
+        Button("Lyrics Source…", systemImage: "text.badge.checkmark") {
+            DispatchQueue.main.async { showLyricsSources = true }
         }
-        Button("Audio Pipeline…", systemImage: "waveform.path.ecg") {
-            DispatchQueue.main.async { showPipeline = true }
+        if let onShareLyrics {
+            Button("Share Lyrics…", systemImage: "quote.bubble", action: onShareLyrics)
         }
     }
 

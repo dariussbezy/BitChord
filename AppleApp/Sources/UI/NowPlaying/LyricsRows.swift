@@ -360,25 +360,27 @@ final class LyricsDocumentCache {
 
 // MARK: - Look
 
-/// The lyric list's look and motion. The falloff is upstream's (PlayerLyrics.kt);
-/// the movement follows Apple Music: the page springs to the next line and the
-/// lines below come after it one by one.
+/// The lyric list's look and motion, which follow Apple Music: one bright line,
+/// the rest sinking into the backdrop the further off they are, and on each
+/// change the page springs on with the lines below coming after one by one.
 enum LyricStyle {
     /// One spring for the dim, the blur, the scale and the scroll.
-    static let settle = Animation.spring(response: 0.55, dampingFraction: 0.86)
+    static let settle = Animation.spring(response: 0.68, dampingFraction: 0.84)
     /// The same change without the travel, for Reduce Motion.
     static let settleStill = Animation.easeInOut(duration: 0.25)
     /// How much later each line below the sung one sets off, and how far it
     /// hangs back to have that way to go.
-    static let cascadeDelay = 0.035
-    static let cascadeDrop: CGFloat = 7
+    static let cascadeDelay = 0.045
+    static let cascadeDrop: CGFloat = 10
     /// Lines further down move together; they are out of sight on a phone.
     static let cascadeReach = 6
-    static let falloffAlpha: [Double] = [1, 0.8, 0.7, 0.58, 0.46]
-    static let falloffAlphaPhone: [Double] = [1, 0.74, 0.6, 0.48, 0.4, 0.34]
-    static let falloffBlur: [CGFloat] = [0, 1, 1, 1.7, 2.4]
+    /// The next line is about as bright as the unsung words of the one being
+    /// sung, so a line lights up from where it stood instead of dipping first.
+    static let falloffAlpha: [Double] = [1, 0.46, 0.38, 0.31, 0.25, 0.2]
+    static let falloffAlphaPhone: [Double] = [1, 0.42, 0.33, 0.26, 0.2, 0.15, 0.11]
+    static let falloffBlur: [CGFloat] = [0, 1.2, 2, 2.8, 3.6, 4.3, 5]
     static let inactiveScale: CGFloat = 0.95
-    static let browsingAlpha = 0.8
+    static let browsingAlpha = 0.72
     static let unsungAlpha = 0.45
     static let backingAlpha = 0.72
     static let backingScale: CGFloat = 23.0 / 34.0

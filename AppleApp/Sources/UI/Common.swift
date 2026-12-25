@@ -1305,8 +1305,12 @@ struct ThinSlider: View {
     /// The blend's beat clock, shared with the "Mixing" label so the two pulse
     /// together. Nil everywhere a blend never runs.
     var mixPulse: MixPulse? = nil
+    /// The value under the finger while there is one, then nil.
+    var onHeld: (Double?) -> Void = { _ in }
 
     @State private var dragging = false
+    /// Where the playhead was when the finger landed.
+    @State private var dragStart = 0.0
     @State private var dragValue: Double?
     /// The last window seen, kept drawn while its fade-out plays.
     @State private var shownWindow: ClosedRange<Double>?
@@ -1361,15 +1365,33 @@ struct ThinSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        if !dragging { onDraggingChanged(true) }
+                        if !dragging {
+                            dragStart = value
+                            onDraggingChanged(true)
+                        }
                         dragging = true
-                        let f = min(max(g.location.x / geo.size.width, 0), 1)
-                        dragValue = f * maximum
+                        #if os(iOS)
+                        // The playhead moves by as much as the finger does,
+                        // from wherever it landed, as in Music.
+                        let moved = dragStart / max(maximum, 1) + g.translation.width / max(geo.size.width, 1)
+                        #else
+                        let moved = g.location.x / max(geo.size.width, 1)
+                        #endif
+                        let held = min(max(moved, 0), 1) * maximum
+                        dragValue = held
+                        onHeld(held)
                     }
-                    .onEnded { _ in
-                        if let v = dragValue { onEditingChanged(v) }
+                    .onEnded { g in
+                        #if os(iOS)
+                        // A tap is not a seek.
+                        let moved = abs(g.translation.width) > 2
+                        #else
+                        let moved = true
+                        #endif
+                        if moved, let v = dragValue { onEditingChanged(v) }
                         dragging = false
                         dragValue = nil
+                        onHeld(nil)
                         onDraggingChanged(false)
                     }
             )

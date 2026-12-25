@@ -12,7 +12,6 @@ import BitChordShared
 /// The page is always dark: white type is what sits on artwork.
 struct OnboardingView: View {
     @Environment(AuthController.self) private var auth
-    @Environment(PartyStore.self) private var party
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .largeTitle) private var typeScale = 1.0
@@ -313,7 +312,7 @@ struct OnboardingView: View {
                     .padding(.horizontal, alignment == .leading ? 4 : 0)
                     .padding(.bottom, 8)
             }
-            smallPrint("Bring your library, playlists and mixes with you, and start a Listen Together party with friends.", alignment)
+            smallPrint("Bring your library, playlists and mixes with you.", alignment)
             Button { signIn() } label: {
                 if auth.signedIn {
                     Text("Start Listening")
@@ -396,14 +395,14 @@ struct OnboardingView: View {
     private var storedPreferredName: String {
         let stored = PlatformSettings.shared.getString(key: Self.preferredNameKey, default: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return stored.isEmpty ? party.nickname : stored
+        return stored.isEmpty ? (auth.accountName ?? "") : stored
     }
 
     private func saveNameAndContinue() {
         guard !trimmedName.isEmpty else { return }
-        // The party nickname keeps winning over the account name, as it does
+        // The chosen name keeps winning over the account name, as it does
         // everywhere else.
-        party.setNickname(trimmedName)
+        AppSettings.shared.setListenTogetherNickname(value: trimmedName)
         show(.account)
     }
 }

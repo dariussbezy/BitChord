@@ -24,7 +24,6 @@ import IOKit
 struct NowPlayingView: View {
     @Environment(PlaybackController.self) var controller
     @Environment(AppModel.self) var appModel
-    @Environment(PartyStore.self) var party
     @Environment(\.dismiss) var dismiss
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -45,20 +44,10 @@ struct NowPlayingView: View {
     @State var queueControlsOpen = true
     @State var lyricsControlActivity = 0
     @State var lyricsScrubbing = false
-    @State var volumeDragging = false
-    @State var showOutputDevice = false
-    #if os(iOS)
-    /// The detent the output sheet rests at, held here so a push inside the
-    /// sheet (the audio pipeline) can expand it to .large and the sheet can
-    /// fall back to .medium each time it opens.
-    @State var outputSheetDetent: PresentationDetent = .medium
-    #endif
-    /// Listen Together presents from the player itself: the root-hosted sheet
-    /// cannot rise over Now Playing on iPhone, so the root's flag only
-    /// surfaced after minimizing the player.
-    @State var showListenTogether = false
-    /// The same switch as Settings ▸ Playback ▸ Show Music Videos, flipped
-    /// from the pill while the track plays.
+    /// Skips made with the player's own keys, which set their arrows running.
+    @State var skipsBack = 0
+    @State var skipsForward = 0
+    /// Settings ▸ Playback ▸ Show Music Videos.
     @AppStorage("show_music_videos") var showMusicVideos = false
     /// The one sung line under the title. Off leaves the player to the
     /// artwork, credits and controls; the lyrics pane is untouched.
@@ -78,10 +67,8 @@ struct NowPlayingView: View {
     @AppStorage("canvas_backdrop_blur") var canvasBackdropBlur: Double = 30
     /// Whether the animated Canvas backdrop is shown behind the lyrics pane.
     @AppStorage("canvas_backdrop_enabled") var canvasBackdropEnabled = true
-    @State var showPipeline = false
     @State var showLyricsOffset = false
     @State var showLyricsSources = false
-    @State var showSing = false
     @State var showSpeedPitch = false
     @State var showMorePopover = false
     /// The Automix mix view, opened from the "Mixing" label under the scrubber
@@ -148,47 +135,6 @@ struct NowPlayingView: View {
         #endif
         .modifier(KeepAwakeModifier(enabled: keepScreenOn))
         .overlay { MixViewOverlay(isPresented: $mixViewOpen).playerChrome() }
-        .sheet(isPresented: $showPipeline) {
-            NavigationStack {
-                AudioPipelineSheet()
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            if #available(iOS 26.0, macOS 26.0, *) {
-                                Button(role: .close) { showPipeline = false }
-                            } else {
-                                Button("Close", systemImage: "xmark") { showPipeline = false }
-                            }
-                        }
-                    }
-            }
-        }
-        .sheet(isPresented: $showOutputDevice) {
-            // The platform split closes inside a Group so the modifiers below
-            // have a single view to attach to.
-            Group {
-                #if os(iOS)
-                OutputDeviceSheet(selectedDetent: $outputSheetDetent)
-                #else
-                OutputDeviceSheet()
-                #endif
-            }
-            .environment(controller)
-            #if os(iOS)
-            .presentationDetents([.medium, .large], selection: $outputSheetDetent)
-            .presentationDragIndicator(.visible)
-            #endif
-        }
-        #if os(iOS)
-        .onChange(of: showOutputDevice) { _, shown in
-            if shown { outputSheetDetent = .medium }
-        }
-        #endif
-        // Listen Together, presented over the player itself — the same
-        // NavigationStack-wrapped presentation RootView mounts, raised here so
-        // it works while Now Playing covers the root on iPhone.
-        .sheet(isPresented: $showListenTogether) {
-            NavigationStack { ListenTogetherView() }
-        }
         .sheet(isPresented: $showLyricsOffset) {
             LyricsOffsetSheet()
                 .environment(controller)
@@ -250,7 +196,7 @@ struct NowPlayingView: View {
                 guard !Task.isCancelled, pane == .lyrics, lyricsControlsOpen else { return }
                 if lyricsScrubbing { continue }
                 if motionReduced { lyricsControlsOpen = false }
-                else { withAnimation(.easeInOut(duration: 0.22)) { lyricsControlsOpen = false } }
+                else { withAnimation(PlayerMotion.deck) { lyricsControlsOpen = false } }
                 return
             }
         }
@@ -315,78 +261,10 @@ struct NowPlayingView: View {
         )
     }
 
-    var showsPlaybackStatusLine: Bool { true }
-
-    // iOS only — macOS has its own window-toolbar back button, in
-    // `macPlayerToolbar`.
-    #if os(iOS)
-    @ToolbarContentBuilder
-    private var playerToolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            if #available(iOS 26.0, *) {
-                Button(role: .close) { dismiss() }
-            } else {
-                Button("Close", systemImage: "xmark") { dismiss() }
-            }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            HStack(spacing: 8) {
-                OutputPickerButton()
-                AirPlayRouteButton()
-                    .frame(width: 22, height: 22)
-                    .help("AirPlay")
-            }
-        }
-    }
-    #endif
-
     /// Upstream `AppSettings.fullBleedArtwork`: the portrait sleeve runs as a
     /// full-bleed banner rather than a card.
     var fullBleedOn: Bool {
         PlatformSettings.shared.getBoolean(key: "full_bleed_artwork", default: true)
-    }
-
-    /// Upstream `AppSettings.hideSongStatus`: hides the playback-origin
-    /// caption / nerd line under the credits.
-    private var hideSongStatus: Bool {
-        PlatformSettings.shared.getBoolean(key: "hide_song_status", default: false)
-    }
-
-    /// Upstream `AppSettings.legacyMeshGradient`: the backdrop renders a single
-    /// static wash instead of animated blobs.
-    private var legacyMesh: Bool {
-        PlatformSettings.shared.getBoolean(key: "legacy_mesh_gradient", default: false)
-    }
-
-    var qualityBadge: PlaybackQualityBadge? {
-        guard !hideSongStatus, let entry = controller.current else { return nil }
-        let stats = controller.engineLoadedId == entry.id ? controller.nerd : nil
-        let codec = stats?.codec ?? ""
-        return PlaybackQualityBadge.resolve(
-            codec: codec, kbps: Int(stats?.kbps ?? 0), depth: Int(stats?.bitDepth ?? 0),
-            rate: Int(stats?.sampleRate ?? 0), source: controller.playbackSourceName,
-            dsd: DsdTrackFormat.label(codec: codec, sourcePath: entry.source),
-            lossless: QualityUpgrade.Format.isLosslessCodec(codec),
-            searching: controller.racingLossless && controller.upgradeFor == entry.id,
-            upgraded: controller.justUpgradedId == entry.id
-        )
-    }
-
-    /// The compact source caption that sits over upstream's full-bleed cover.
-    /// Nerd statistics stay in the deck; they are not the origin of playback.
-    var playbackOriginCaption: String? {
-        guard !hideSongStatus, let current = controller.current else { return nil }
-        if controller.resolvedOrigin[current.id] == .substitute,
-           let source = controller.playbackSourceName {
-            return String(localized: "Playing from \(source)")
-        }
-        if let context = controller.playbackContext, !context.isEmpty {
-            return String(localized: "Playing from \(context)")
-        }
-        if current.isLocal { return String(localized: "Playing from Local files") }
-        if current.source.hasPrefix("yt:") { return String(localized: "Playing from \("YouTube")") }
-        guard !current.source.isEmpty else { return nil }
-        return String(localized: "Playing from \(current.source)")
     }
 
     // ---- Shared pieces ------------------------------------------------------

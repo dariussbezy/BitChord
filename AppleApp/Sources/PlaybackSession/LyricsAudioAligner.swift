@@ -94,6 +94,13 @@ enum LyricsAudioAligner {
             }
         }
         guard !needing.isEmpty else { onState(.complete); return none }
+        // Hearing a whole song out only makes the words of a lyric light up one
+        // by one that already follows line by line. Not worth a warm phone.
+        let process = ProcessInfo.processInfo
+        guard process.thermalState == .nominal || allowPermissionRequest, !process.isLowPowerModeEnabled else {
+            onState(.idle)
+            return none
+        }
 
         var latest = lines
         let track: Update = { updated in

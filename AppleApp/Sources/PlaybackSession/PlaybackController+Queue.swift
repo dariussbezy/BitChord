@@ -24,7 +24,6 @@ extension PlaybackController {
         boundedContext: Bool = false,
         continuationToken: String? = nil
     ) {
-        noteLocalIntent()
         guard entries.indices.contains(index) else { return }
         let entry = entries[index]
         if boundedContext, current?.id == entry.id, playbackContextID == contextID,
@@ -455,7 +454,10 @@ extension PlaybackController {
         duration = current?.durationSeconds ?? 0
         repeatMode = snap.repeatMode
         shuffleEnabled = snap.shuffleEnabled
+        #if os(macOS)
+        // On iOS the volume is the phone's, whatever it was last time.
         volume = snap.volume
+        #endif
         repeatAllStash = []
         repeatAllStashSeed = nil
         rememberRestoredStart(snap.position, of: current?.id)
@@ -522,7 +524,6 @@ extension PlaybackController {
     /// slot, so `loadCurrent` picks index 0 of it.
     func playNext(_ entries: [QueueEntry]) {
         guard !entries.isEmpty else { return }
-        noteLocalIntent()
         let wasEmpty = queue.isEmpty
         let prepared = entries.map { entry -> QueueEntry in
             var entry = entry
@@ -625,7 +626,6 @@ extension PlaybackController {
     /// playing one — and with nothing playing there is no such item. The song
     /// then simply sat there until Next was pressed.
     func addToQueue(_ entry: QueueEntry) {
-        noteLocalIntent()
         let wasEmpty = queue.isEmpty
         var entry = entry
         entry.contextOrder = nil
@@ -658,18 +658,6 @@ extension PlaybackController {
         engineLoadedId == nil && state != .playing && state != .buffering
     }
 
-    /// Run `body` without its transport changes being reported as the listener's.
-    func withLocalIntentSuppressed<T>(_ body: () -> T) -> T {
-        intentSuppression += 1
-        defer { intentSuppression -= 1 }
-        return body()
-    }
-
-    func noteLocalIntent() {
-        guard intentSuppression == 0 else { return }
-        onLocalIntent?()
-    }
-
     // MARK: - Queue parity: bulk removal with undo, section actions
 
     /// Removes the queue entries at `indices`, recording an undo so the
@@ -680,7 +668,6 @@ extension PlaybackController {
     /// Returns the undo token if a removal happened and an undo was recorded.
     @discardableResult
     func removeQueueEntriesWithUndo(at indices: IndexSet) -> String? {
-        noteLocalIntent()
         let adjusted = indices.filter { $0 != playingIndex && queue.indices.contains($0) }
         guard !adjusted.isEmpty else { return nil }
 
@@ -728,7 +715,6 @@ extension PlaybackController {
     /// `clearUpcoming` semantics this wraps.
     @discardableResult
     func clearUpcomingWithUndo() -> String? {
-        noteLocalIntent()
         guard playingIndex + 1 < queue.count else { return nil }
 
         let beforeQueue = queue
@@ -768,7 +754,6 @@ extension PlaybackController {
             currentPlayingIndex: playingIndex
         ) else { return }
 
-        noteLocalIntent()
         let savedPosition = position
         queue = edit.beforeQueue
         playingIndex = edit.beforePlayingIndex

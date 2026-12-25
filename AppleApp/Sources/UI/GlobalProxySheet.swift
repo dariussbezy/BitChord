@@ -9,7 +9,7 @@ import BitChordShared
 /// inherit.
 ///
 /// HTTP and SOCKS5 proxies both cover every path: pages, search, lyrics,
-/// addons, artwork, downloads, party and Discord connections, and the stream
+/// addons, artwork, downloads, Discord connections, and the stream
 /// the native decoder reads. A proxy that is down fails the request; nothing
 /// connects around it.
 ///
@@ -91,7 +91,7 @@ struct GlobalProxySheet: View {
                         SettingsField("Password", text: $password,
                                       prompt: passwordSet ? String(localized: "Saved") : String(localized: "Optional"), kind: .secret)
                     } footer: {
-                        Text("Party connections, Discord and downloads use the proxy too; LAN-only Connect sessions stay direct.")
+                        Text("Discord and downloads use the proxy too; LAN-only Connect sessions stay direct.")
                     }
                 }
             }

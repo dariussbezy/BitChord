@@ -321,7 +321,10 @@ struct LyricsPane: View {
                         // at the words, a held note at the end of a line shone
                         // up to a hard edge.
                         .padding(.horizontal, -LyricStyle.glowReach)
-                        .mask { LyricsEdgeFade().padding(.horizontal, -LyricStyle.glowReach) }
+                        .mask {
+                            LyricsEdgeFade(top: phoneColumn ? 48 : 36, foot: phoneColumn ? 120 : 90)
+                                .padding(.horizontal, -LyricStyle.glowReach)
+                        }
                         .background {
                             LyricsFocusTicker(document: document, clock: clock, offsetMs: offsetMs) { next in
                                 if next != self.focus { self.focus = next }
@@ -384,6 +387,8 @@ struct LyricsPane: View {
                 }
             }
         }
+        // The words come in over the bars that held their place.
+        .animation(.smooth(duration: 0.45), value: loading)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // The strip beside the home indicator, which the page stops short of.
         .background {

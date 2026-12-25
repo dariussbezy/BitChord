@@ -58,48 +58,19 @@ extension NowPlayingView {
                     label: controller.isLiked ? String(localized: "Remove Like") : String(localized: "Like")
                 ) { controller.toggleLike() }
             }
-            // The mic opens Karaoke. Its icon shows what Karaoke is doing:
-            // off, preparing (the model or this part of the song's shares are
-            // still on their way), or on. Sing's own level tints it too, since
-            // Sing remains the fallback inside the same sheet.
-            GlassCircleButton(
-                system: karaokeMicIcon,
-                selected: controller.karaokeEnabled || controller.singLevel > 0.001,
-                label: String(localized: "Karaoke")
-            ) { showSing = true }
-            .help(String(localized: "Karaoke and vocal reduction"))
-            .sheet(isPresented: $showSing) {
-                KaraokeSheet().environment(controller)
-            }
-            if controller.displayedLyrics.isEmpty {
-                moreMenu
-            } else {
-                // Upstream 89912638/aa5ff748: with lyrics up the header's
-                // three-dot becomes the share entry, since a card quotes *this*
-                // lyric — and becomes the way out while lines are picked.
-                GlassCircleButton(
-                    system: sharePicking ? "xmark" : "square.and.arrow.up",
-                    label: sharePicking ? String(localized: "Stop picking lyrics") : String(localized: "Share lyrics")
-                ) {
+            if sharePicking {
+                GlassCircleButton(system: "xmark", label: String(localized: "Stop picking lyrics")) {
                     Haptics.play(.tap)
-                    sharePicking.toggle()
+                    sharePicking = false
                 }
-                .help(sharePicking ? "Stop picking lyrics" : "Share lyrics")
+            } else {
+                moreMenu
             }
         }
         .padding(.horizontal, 24)
         .padding(.top, 8)
         .padding(.bottom, 14)
         .foregroundStyle(.white)
-    }
-
-    /// The lyrics header's mic icon: off, preparing, or on, with Sing's own
-    /// level reflected when Karaoke is off.
-    private var karaokeMicIcon: String {
-        if controller.karaokeEnabled {
-            return controller.karaokeStatus == .preparing ? "mic.fill" : "mic.slash.fill"
-        }
-        return controller.singLevel > 0.001 ? "mic.slash.fill" : "mic"
     }
 
     /// One line of the lyric being sung now — or why there is not one.

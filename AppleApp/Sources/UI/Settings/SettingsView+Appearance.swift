@@ -74,16 +74,10 @@ extension SettingsView {
         rows.row("Volume Slider", "hide volume bar") {
             Toggle("Volume Slider", isOn: inverted($hideVolume))
         }
-        rows.row("Playing From", "hide song status", "caption", "source") {
-            Toggle("Playing From", isOn: inverted($hideSongStatus))
-        }
         rows.row("Best Part Button", "most replayed", "chorus", "heatmap", "skip") {
             SettingsToggle("Best Part Button", detail: "Jumps to the most replayed moment", isOn: Binding(
                 get: { bestPartEnabled }, set: { bestPartEnabled = $0; controller.setBestPartEnabled($0) }
             ))
-        }
-        rows.row("Audio Details", "stats for nerds", "codec", "bitrate", "sample rate") {
-            SettingsToggle("Audio Details", detail: "Codec, bitrate and sample rate", isOn: $nerdStats)
         }
         #if os(iOS)
         rows.row("Status Bar", "hide status bar", "immersive", "clock", "battery") {

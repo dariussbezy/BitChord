@@ -241,7 +241,7 @@ extension PlaybackController {
         accountGeneration: Int64, prefs: ResolvePrefs
     ) async {
         guard let entry = followingEntry, studiedAheadID != entry.id, entry.id != nextEntry?.id, !entry.isLocal,
-              automixPerformanceMode != "EFFICIENT", !karaokeEnabled else { return }
+              automixPerformanceMode != "EFFICIENT" else { return }
         func wanted() -> Bool {
             !Task.isCancelled && playGeneration == generation && queueNextRevision == revision
                 && followingEntry?.id == entry.id && PageSession.generation() == accountGeneration
@@ -389,10 +389,7 @@ extension PlaybackController {
         // re-plans the same pair up to twelve times as the files grow.
         let transitionPair = TransitionPair(outgoing: outgoingId ?? "", incoming: nextId)
         let engine = self.engine
-        // Under Karaoke nothing is mixed (upstream): the Automix plan is
-        // skipped while Karaoke is on, and comes back when it goes off. The
-        // listener's automixEnabled preference itself is never touched.
-        let automix = automixEnabled && !karaokeEnabled
+        let automix = automixEnabled
         let allowMusicUnderstanding = automixPerformanceMode != "EFFICIENT"
         // The *file* the engine opened, not `current.source` — which for a
         // YouTube track is `yt:<videoId>` and not something the planner can
