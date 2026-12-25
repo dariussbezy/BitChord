@@ -1,0 +1,46 @@
+# The unsigned iPhone IPA on Codemagic, for when GitHub has no Xcode 27 machine
+# free. The same steps as .github/workflows/ios-ipa.yml, started by hand:
+# personal accounts have few free minutes.
+workflows:
+  iphone-ipa:
+    name: iPhone IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 110
+    environment:
+      xcode: 27.2
+      java: 21
+    cache:
+      cache_paths:
+        - $HOME/.konan
+        - $HOME/.gradle/caches
+        - $HOME/.cargo/registry
+        - $CM_BUILD_DIR/native-core/target
+    scripts:
+      - name: Install the tools
+        script: |
+          set -e
+          xcodebuild -version
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          command -v rustup >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "PATH=$PATH" >> "$CM_ENV"
+          rustup target add aarch64-apple-darwin aarch64-apple-ios
+          command -v cmake >/dev/null || brew install cmake
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Build the audio engine
+        script: NATIVE_TARGETS="aarch64-apple-darwin aarch64-apple-ios" scripts/build-native-core.sh
+      - name: Build the shared framework
+        script: CONFIG=release scripts/build-shared-framework.sh
+      - name: Build the IPA
+        script: |
+          set -eo pipefail
+          version="$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"$/\1/p' AppleApp/project.yml | head -1)"
+          (cd AppleApp && xcodegen generate --spec project.yml)
+          scripts/package-ios-ipa.sh "$version" --output-dir build/release --overwrite > /tmp/ipa.log 2>&1 || {
+            grep -E 'error:|^Error' /tmp/ipa.log | awk '!seen[$0]++' | head -60
+            tail -20 /tmp/ipa.log
+            exit 1
+          }
+    artifacts:
+      - build/release/*.ipa
+      - /tmp/ipa.log
