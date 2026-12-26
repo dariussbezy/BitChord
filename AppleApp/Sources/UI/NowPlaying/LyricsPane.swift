@@ -13,7 +13,7 @@ import AppKit
 #endif
 
 struct LyricsPane: View {
-    /// The words as sung.
+    /// The words as sung. A translation is drawn under them, never instead.
     var lines: [LyricLineDto]
     var loading: Bool
     /// The transport clock. Only the ticker and the line being sung read it,
@@ -28,6 +28,9 @@ struct LyricsPane: View {
     /// Opens the per-track provider picker — shown with the no-lyrics state,
     /// where it is most needed and previously unreachable.
     var onChooseSource: (() -> Void)? = nil
+    var translator: LyricsTranslator? = nil
+    /// Says under the words whose they are and how they were timed.
+    var showsCredit = false
     var onSeek: ((Double) -> Void)? = nil
     /// The line on repeat, and the way to start or stop one. Absent where the
     /// caller cannot repeat a line.
@@ -170,7 +173,7 @@ struct LyricsPane: View {
         // Lines above the sung one lead the way; those below follow in turn.
         // Every row counts, sung or untimed: one left out of the count would sit
         // where the row above it hangs down to.
-        let step = reduceMotion ? 0 : min(max(0, row.id - focus.lead), LyricStyle.cascadeReach)
+        let step = reduceMotion || !PlayerLook.shared.on(.cascade) ? 0 : min(max(0, row.id - focus.lead), LyricStyle.cascadeReach)
         guard row.timed else { return LyricRowLook(alpha: 0.9, blur: 0, scale: 1, step: step) }
         if active { return LyricRowLook(alpha: 1, blur: 0, scale: 1, step: step) }
         if reading { return LyricRowLook(alpha: LyricStyle.browsingAlpha, blur: 0, scale: LyricStyle.inactiveScale, step: step) }
@@ -201,13 +204,14 @@ struct LyricsPane: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: LyricRow, document: PreparedLyrics, focus: LyricFocusState, setting: LyricSetting?) -> some View {
+    private func rowView(_ row: LyricRow, document: PreparedLyrics, focus: LyricFocusState, setting: LyricSetting?, sub: String?) -> some View {
         if row.isGap && !document.synced {
             Spacer().frame(height: 14)
         } else if row.isGap {
             LyricGapRow(
                 row: row,
-                open: focus.gap == row.id || row.id > (focus.active.last ?? focus.lead - 1),
+                open: focus.gap == row.id
+                    || PlayerLook.shared.on(.dotsAhead) && row.id > (focus.active.last ?? focus.lead - 1),
                 playing: focus.gap == row.id,
                 look: look(for: row, document: document, focus: focus, active: focus.gap == row.id),
                 offsetMs: offsetMs,
@@ -224,6 +228,7 @@ struct LyricsPane: View {
                 row: row,
                 document: ObjectIdentifier(document),
                 setting: setting,
+                sub: sub,
                 active: active,
                 look: look(for: row, document: document, focus: focus, active: active),
                 fontSize: fontSize,
@@ -262,7 +267,7 @@ struct LyricsPane: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(picking && selection.contains(row.id) ? [.isSelected] : [])
             .accessibilityHint(picking ? "Double-tap to add to the share card" : "")
-            .accessibilityLabel([row.leadText, row.backingText].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel([row.leadText, row.backingText, sub].compactMap(\.self).joined(separator: ", "))
             .accessibilityAction(named: Text("Seek to lyric")) {
                 if let target = seekTarget(for: row) { onSeek?(target) }
             }
@@ -336,10 +341,11 @@ struct LyricsPane: View {
                         let document = cache.document(for: lines)
                         let focus = currentFocus(document)
                         let setting = lineSetting(for: document)
+                        let subs = subLines(document)
                         ScrollView {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(cache.rows(of: document, for: setting)) { row in
-                                    rowView(row, document: document, focus: focus, setting: setting)
+                                    rowView(row, document: document, focus: focus, setting: setting, sub: subs[row.id])
                                         .id(row.id)
                                 }
                             }
@@ -349,6 +355,7 @@ struct LyricsPane: View {
                             .padding(.bottom, CGFloat(LyricStyle.cascadeReach) * LyricStyle.cascadeDrop)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .animation(reduceMotion ? LyricStyle.settleStill : LyricStyle.settle, value: subs)
                         .scrollIndicators(.never)
                         // The gaps between lines; a line takes its own taps.
                         .onTapGesture { if reveals($0) { onRevealControls?() } }
@@ -428,6 +435,9 @@ struct LyricsPane: View {
                         shareBar
                             .padding(.horizontal, 12)
                     }
+                    if sourceVisible, let status = translator?.status ?? (showsCredit ? credit : nil) {
+                        statusRow(status)
+                    }
                 }
             }
         }
@@ -475,6 +485,46 @@ struct LyricsPane: View {
         } message: {
             Text(photoSaveMessage)
         }
+    }
+
+    /// The chosen version's words by row, leaving out rows it says no differently.
+    private func subLines(_ document: PreparedLyrics) -> [Int: String] {
+        guard let words = translator?.shownWords else { return [:] }
+        let sung = document.rows.filter { !$0.isGap }
+        guard sung.count == words.count else { return [:] }
+        return Dictionary(uniqueKeysWithValues: zip(sung, words).compactMap { row, text in text.map { (row.id, $0) } })
+    }
+
+    /// Whose the words are, or how a translation is coming along. A tap opens
+    /// the sources.
+    private func statusRow(_ text: String) -> some View {
+        Button { onChooseSource?() } label: {
+            Text(text)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.white.opacity(0.72))
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.2), value: text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the lyrics sources")
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .transition(.opacity)
+    }
+
+    private var credit: String? {
+        guard let sourceLabel, !sourceLabel.isEmpty else { return nil }
+        switch alignmentState {
+        case .analyzing: return String(localized: "Lyrics by \(sourceLabel) · timing the words…")
+        case .complete: return String(localized: "Lyrics by \(sourceLabel) · timed by BitChord")
+        case .partial: return String(localized: "Lyrics by \(sourceLabel) · partly timed by BitChord")
+        default: break
+        }
+        let document = cache.document(for: lines)
+        guard document.synced else { return String(localized: "Lyrics by \(sourceLabel) · not synced") }
+        return String(localized: "Lyrics by \(sourceLabel)")
     }
 
     /// What makes one lyric document different from another: the line objects

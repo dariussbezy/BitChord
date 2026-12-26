@@ -251,7 +251,9 @@ final class PlaybackController {
             // While casting, the slider is the receiver's.
             if CastManager.shared.isCasting { CastManager.shared.setVolume(volume); return }
             #if os(iOS)
-            // The slider is the phone's volume; the engine stays at full.
+            // The slider is the phone's volume and the engine stays at full,
+            // unless the listener wants a volume of BitChord's own.
+            guard Customize.movesPhoneVolume else { applyOutputGain(); return }
             if !followingSystemVolume { SystemVolume.shared.set(volume) }
             #else
             applyOutputGain()
@@ -264,10 +266,21 @@ final class PlaybackController {
 
     /// Shows the phone's volume on the slider.
     private func followSystemVolume(_ level: Double) {
-        guard !CastManager.shared.isCasting, abs(level - volume) > 0.0005 else { return }
+        guard Customize.movesPhoneVolume, !CastManager.shared.isCasting, abs(level - volume) > 0.0005 else { return }
         followingSystemVolume = true
         volume = level
         followingSystemVolume = false
+    }
+
+    /// The slider was given the other of its two meanings.
+    func volumeMeaningChanged() {
+        guard !CastManager.shared.isCasting else { return }
+        if Customize.movesPhoneVolume {
+            applyOutputGain()
+            SystemVolume.shared.refresh()
+        } else {
+            volume = 1
+        }
     }
     #endif
 
@@ -293,7 +306,7 @@ final class PlaybackController {
     /// own volume, which the system applies.
     private var sliderGain: Double {
         #if os(iOS)
-        1
+        Customize.movesPhoneVolume ? 1 : Self.outputGain(forVolume: volume)
         #else
         Self.outputGain(forVolume: volume)
         #endif
@@ -339,12 +352,21 @@ final class PlaybackController {
         key: "session_mixes_with_others", default: false
     )
     private var mixingPreferenceGeneration: UInt64 = 0
+    @ObservationIgnored private var appliedMixing = AudioSessionManager.mixes
 
     /// Explicit listener choice; app transitions never change this policy.
     func setMixWithOtherAudio(_ enabled: Bool) {
         guard mixWithOtherAudio != enabled else { return }
         mixWithOtherAudio = enabled
         PlatformSettings.shared.putBoolean(key: "session_mixes_with_others", value: enabled)
+        audioPolicyChanged()
+    }
+
+    /// Something `AudioSessionManager.mixes` depends on is different.
+    func audioPolicyChanged() {
+        let mixes = AudioSessionManager.mixes
+        guard mixes != appliedMixing else { return }
+        appliedMixing = mixes
         mixingPreferenceGeneration &+= 1
         nowPlaying.audioSessionUnavailable()
         guard started, isPlaying || isBuffering || AudioSessionManager.isActive else { return }
@@ -412,7 +434,16 @@ final class PlaybackController {
     #if DEBUG
     @ObservationIgnored var recommendationFetchOverride: ((String, @escaping (String?, String?) -> Void) -> Void)?
     #endif
-    var lyrics: [LyricLineDto] = []
+    var lyrics: [LyricLineDto] = [] {
+        didSet {
+            // A translation belongs to the words it was made from: another song's
+            // would stand under the wrong music. Timing the same words keeps it.
+            guard lyricsTranslator.shown != nil || lyricsTranslator.asked != nil else { return }
+            if LyricsTranslator.words(of: lyrics) != LyricsTranslator.words(of: oldValue) { lyricsTranslator.reset() }
+        }
+    }
+    /// Translation and romanisation of ``lyrics``.
+    let lyricsTranslator = LyricsTranslator()
     /// Empty when lyrics came from the file itself (EmbeddedLyrics).
     var lyricsSourceLabel: String?
     /// The line being repeated, if any. Set through `setLyricLoop`.
@@ -722,6 +753,14 @@ final class PlaybackController {
         playbackRate = configuredSpeed.isFinite ? min(max(configuredSpeed, 0.5), 2.0) : 1.0
         let configuredPitch = PlatformSettings.shared.getFloat(key: "pitch_semitones", default: 0)
         pitchSemitones = configuredPitch.isFinite ? min(max(configuredPitch, -12), 12) : 0
+        let configuredSing = PlatformSettings.shared.getFloat(key: "sing_level", default: 0)
+        singLevel = configuredSing.isFinite ? min(max(configuredSing, 0), 1) : 0
+        karaokeVocals = Self.storedKaraokeLevel(key: "karaoke_vocals", default: 0.2)
+        karaokeDrums = Self.storedKaraokeLevel(key: "karaoke_drums", default: 1.0)
+        karaokeBass = Self.storedKaraokeLevel(key: "karaoke_bass", default: 1.0)
+        karaokeOther = Self.storedKaraokeLevel(key: "karaoke_other", default: 1.0)
+        KaraokeDevice.shared.install()
+        Customize.applyAutomixWishes()
         engine.registerCallback(callback: EngineCallbacks(controller: self))
         startAnalysisGovernor()
         EnergyMeter.shared.start()
@@ -756,6 +795,11 @@ final class PlaybackController {
                 }
             }
         )
+        routeObservers.append(NotificationCenter.default.addObserver(
+            forName: .partyMembershipDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.syncSkipMixEnabled() }
+        })
         #if os(iOS)
         routeObservers.append(NotificationCenter.default.addObserver(forName: UIAccessibility.monoAudioStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in AudioRouteState.shared.refresh(); self?.applySpatialPreference() }
@@ -879,9 +923,11 @@ final class PlaybackController {
         let skip = PlatformSettings.shared.getBoolean(key: "skip_silence", default: false)
         let speed = PlatformSettings.shared.getFloat(key: "playback_speed", default: 1)
         let pitch = PlatformSettings.shared.getFloat(key: "pitch_semitones", default: 0)
+        let sing = PlatformSettings.shared.getFloat(key: "sing_level", default: 0)
         let startBitPerfect = effectiveBitPerfectOutput
         playbackRate = Double(speed).isFinite ? min(max(Double(speed), 0.5), 2.0) : 1.0
         pitchSemitones = pitch.isFinite ? min(max(pitch, -12), 12) : 0
+        singLevel = sing.isFinite ? min(max(sing, 0), 1) : 0
         let eq = Self.currentEqTuning()
         engineStartupTask = Task.detached(priority: .utility) { [weak self] in
             do {
@@ -925,6 +971,7 @@ final class PlaybackController {
                 try eng.setSkipSilence(enabled: skip)
                 try eng.setPlaybackSpeed(speed: speed)
                 try eng.setPitchSemitones(semitones: pitch)
+                try eng.setSingLevel(level: sing)
                 try eng.setEqTuning(
                     enabled: eq.enabled,
                     gainsDb: eq.gains,
@@ -1059,8 +1106,8 @@ final class PlaybackController {
 
     /// A Bluetooth output newly became the active route. Resumes playback when
     /// the setting is on and the policy allows it — the listener did not pause
-    /// it themselves, no interruption or other app holds audio, and no
-    /// Connect session is active.
+    /// it themselves, no interruption or other app holds audio, and no party
+    /// or Connect session is active.
     ///
     /// iOS limit: a suspended or terminated app gets no route notification, so
     /// this only fires while BitChord is open or in the background.
@@ -1073,6 +1120,7 @@ final class PlaybackController {
         lastBluetoothResumeAt = now
 
         let otherAudio = AudioSessionManager.isOtherAudioPlaying
+        let party = PartyStore.shared
         let connect = ConnectManager.shared
         let shouldResume = BluetoothResumePolicy.shouldResume(
             settingEnabled: PlatformSettings.shared.getBoolean(key: "autoplay_on_bluetooth", default: false),
@@ -1083,6 +1131,7 @@ final class PlaybackController {
             hasPausedTrack: current != nil && state == .paused,
             isInterrupted: wasInterrupted,
             isOtherAudioPlaying: otherAudio,
+            isPartyGuest: party.inParty && !party.isHost,
             isConnectSessionActive: connect.connectedDevice != nil
         )
         guard shouldResume else { return }
@@ -1230,12 +1279,46 @@ final class PlaybackController {
 
     // ---- Queue operations ---------------------------------------------------
 
+    /// Told when *the listener* uses this device's controls, so a party can stop
+    /// trying to undo the press for a moment.
+    ///
+    /// The listener, specifically: a party binding moves this transport itself
+    /// several times a minute, and hearing its own corrections it would conclude
+    /// that the listener had just pressed something. It wraps its own calls in
+    /// [withLocalIntentSuppressed].
+    @ObservationIgnored var onLocalIntent: (() -> Void)?
+
+    /// How deep the party binding is in the middle of moving the transport itself.
+    /// A counter: a load that finishes can schedule work that seeks, and a flag
+    /// cleared by an inner call would leave the outer one reporting itself as the
+    /// listener.
+    @ObservationIgnored var intentSuppression = 0
+
     /// When [position] was last read from the engine. See [livePosition].
     @ObservationIgnored var positionSampledAt = Date.distantPast
     /// The engine advances source time at this rate between position polls.
     var playbackRate = 1.0
     /// Independent pitch shift in semitones, −12…+12. 0 = neutral.
     var pitchSemitones: Float = 0.0
+    /// Sing vocal reduction level, 0.0 (off) … 1.0 (full). 0 = passthrough.
+    var singLevel: Float = 0.0
+    /// Karaoke stem separation. The switch is session-only (it starts off at
+    /// every launch); the four levels persist. While on, Automix does not run —
+    /// the listener's Automix preference is kept and comes back when Karaoke
+    /// goes off.
+    var karaokeEnabled = false
+    var karaokeVocals: Float = 0.2
+    var karaokeDrums: Float = 1.0
+    var karaokeBass: Float = 1.0
+    var karaokeOther: Float = 1.0
+    /// What the engine says Karaoke is doing, and the measured speed of the
+    /// first full window (audio seconds per compute second, 0 = unmeasured).
+    var karaokeStatus: KaraokeStatus = .off
+    var karaokeSpeed: Double = 0
+    /// A plain explanation when Karaoke could not run (too slow, no memory).
+    var karaokeExplanation: String?
+    @ObservationIgnored var karaokePollTask: Task<Void, Never>?
+    @ObservationIgnored var karaokeConfiguredPath = ""
 
     var resolvedOrigin: [String: ResolvedSource.Origin] = [:]
 

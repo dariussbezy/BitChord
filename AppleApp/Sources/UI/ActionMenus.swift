@@ -218,12 +218,8 @@ struct SongActionButtons: View {
 struct NowPlayingMorePopover: View {
     let entry: QueueEntry
     @Binding var isPresented: Bool
-    @Binding var showSpeedPitch: Bool
-    @Binding var showLyricsOffset: Bool
-    @Binding var showLyricsSources: Bool
-    @Binding var showMixView: Bool
-    /// Starts picking lines for a share card; nil without lyrics.
-    var onShareLyrics: (() -> Void)?
+    /// The player's features, ready to be shown.
+    let tool: (PlayerFeature) -> PlayerTool?
 
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
@@ -371,11 +367,6 @@ struct NowPlayingMorePopover: View {
                 Divider().padding(.vertical, 4)
 
                 // Player tools.
-                if controller.bestPartMs != nil, entry.id == controller.current?.id {
-                    popoverRow("Skip to Best Part", systemImage: "forward.end") {
-                        controller.skipToBestPart()
-                    }
-                }
                 // Inline expandable Sleep Timer.
                 PopoverMenuRow(
                     title: controller.sleepTimerStatus.map { "Sleep timer · \($0)" } ?? "Sleep timer",
@@ -402,26 +393,17 @@ struct NowPlayingMorePopover: View {
                     .padding(.leading, 14)
                 }
 
-                // The same popup "Mixing" opens mid-blend, on the transition
-                // still to come.
-                if controller.automixEnabled {
-                    popoverRow("Automix overview", systemImage: "waveform") {
-                        DispatchQueue.main.async { showMixView = true }
+                ForEach([PlayerFeature.Group.lyrics, .sound, .more]) { group in
+                    let tools = PlayerFeature.inGroup(group)
+                        .filter { $0 != .sleepTimer && PlayerLook.shared.place($0) == .menu }.compactMap(tool)
+                    if !tools.isEmpty {
+                        Text(group.title)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 8)
+                        ForEach(tools) { tool in toolRow(tool) }
                     }
-                }
-                popoverRow("Speed & Pitch…", systemImage: "gauge.with.needle") {
-                    DispatchQueue.main.async { showSpeedPitch = true }
-                }
-                if !controller.lyrics.isEmpty {
-                    popoverRow("Lyrics Offset…", systemImage: "text.quote") {
-                        DispatchQueue.main.async { showLyricsOffset = true }
-                    }
-                }
-                popoverRow(lyricsSourceTitle, systemImage: "text.badge.checkmark") {
-                    DispatchQueue.main.async { showLyricsSources = true }
-                }
-                if let onShareLyrics {
-                    popoverRow("Share Lyrics…", systemImage: "quote.bubble") { onShareLyrics() }
                 }
             }
             .padding(8)
@@ -457,9 +439,20 @@ struct NowPlayingMorePopover: View {
         .accessibilityLabel(label)
     }
 
-    private var lyricsSourceTitle: LocalizedStringKey {
-        guard let source = controller.lyricsSourceLabel, !source.isEmpty else { return "Lyrics Source…" }
-        return "Lyrics by \(source)"
+    private func toolRow(_ tool: PlayerTool) -> some View {
+        PopoverMenuRow(
+            title: LocalizedStringKey(tool.label), systemImage: toolSymbol(tool),
+            trailingSystemImage: tool.on == true ? "checkmark" : nil
+        ) {
+            isPresented = false
+            DispatchQueue.main.async { tool.act() }
+        }
+        .disabled(!tool.enabled)
+    }
+
+    private func toolSymbol(_ tool: PlayerTool) -> String {
+        if case .symbol(let name) = tool.icon { return name }
+        return PlayerFeature.automix.symbol
     }
 
     private func popoverRow(
@@ -565,60 +558,63 @@ private struct PopoverMenuRow: View {
 #endif
 
 /// The Now Playing `...` floating menu's content: a compact popover with a
-/// horizontal `ControlGroup` of the three thumb-actions on top, then grouped
-/// sections for everything else. Presented inside a SwiftUI `Menu`, which gives
-/// the native floating menu card on both iOS and macOS — no sheet, no
-/// scroll-offset bugs.
+/// horizontal `ControlGroup` of the three thumb-actions on top, then a titled
+/// group each for the song, its lyrics, its sound and the rest. Presented inside
+/// a SwiftUI `Menu`, which gives the native floating menu card on both iOS and
+/// macOS — no sheet, no scroll-offset bugs.
 ///
-/// Sheet-presenting rows (Speed & Pitch, Lyrics Offset, Lyrics Source) set a `Binding` the caller owns, dispatched async so the menu
-/// finishes dismissing before the sheet presents.
+/// Every row is there because the listener left it there (Settings › Customize).
 struct NowPlayingMoreMenuContent: View {
     let entry: QueueEntry
-    @Binding var showSpeedPitch: Bool
-    @Binding var showLyricsOffset: Bool
-    @Binding var showLyricsSources: Bool
-    @Binding var showMixView: Bool
-    /// Starts picking lines for a share card; nil without lyrics.
-    var onShareLyrics: (() -> Void)?
-    #if os(iOS)
-    @AppStorage("lyrics_live_activity") private var islandLyrics = false
-    @AppStorage("lyrics_island_progress") private var islandProgress = false
-
-    private enum IslandLyrics { case off, animated, progress }
-
-    private var islandStyle: Binding<IslandLyrics> {
-        Binding(
-            get: { islandLyrics ? .animated : islandProgress ? .progress : .off },
-            set: { style in
-                LyricActivityController.shared.set(style == .animated)
-                LyricProgressTask.shared.set(style == .progress)
-                guard style != .off else { return }
-                toast.show(String(localized: "The lyrics show in the Dynamic Island and on the Lock Screen when you leave BitChord"))
-                guard style == .progress else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(4))
-                    if let problem = LyricProgressTask.shared.problem { toast.show(problem, kind: .failure) }
-                }
-            }
-        )
-    }
-    #endif
+    /// The player's features, ready to be shown.
+    let tool: (PlayerFeature) -> PlayerTool?
+    let chooseLanguage: () -> Void
 
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
     @Environment(AppModel.self) private var appModel
     @Environment(ToastCenter.self) private var toast
 
+    private func shown(_ feature: PlayerFeature) -> Bool { PlayerLook.shared.place(feature) == .menu }
+
     var body: some View {
         let _ = LikeStore.shared.epoch
-        let vid = entry.videoId
-        let liked = vid.map { LibraryActions.cachedLike($0) == "LIKE" } ?? false
-        let disliked = vid.map { LibraryActions.cachedLike($0) == "DISLIKE" } ?? false
+        if shown(.rating) { ratings }
+        if shown(.changeQuality), entry.id == controller.current?.id {
+            Section {
+                if controller.canUpgradeQuality {
+                    Button("Upgrade Quality", systemImage: "sparkles") { controller.upgradeQuality() }
+                }
+                if controller.canRevertToOriginal {
+                    Button("Revert to Original", systemImage: "arrow.uturn.backward") { controller.revertToOriginal() }
+                }
+            }
+        }
+        Section { songRows }
+        ForEach([PlayerFeature.Group.lyrics, .sound, .more]) { group in
+            let tools = PlayerFeature.inGroup(group).filter(shown).compactMap(tool)
+            if !tools.isEmpty {
+                Section(group.title) {
+                    ForEach(tools) { tool in
+                        PlayerToolRow(tool: tool)
+                        if tool.id == PlayerFeature.translate.rawValue, tool.on == true {
+                            Button("Choose Language…", systemImage: "character.bubble") {
+                                DispatchQueue.main.async { chooseLanguage() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-        // Top row: Like / Dislike / Share as a horizontal icon strip. Inside a
-        // Menu, ControlGroup renders as the native 3-column top bar and keeps
-        // the menu compact. Signed-out listeners get Share as a plain row.
-        if auth.signedIn, let vid {
+    /// Like, Dislike and Share as a horizontal icon strip. Inside a Menu,
+    /// ControlGroup renders as the native 3-column top bar and keeps the menu
+    /// compact. Signed-out listeners get Share as a plain row.
+    @ViewBuilder private var ratings: some View {
+        if auth.signedIn, let vid = entry.videoId {
+            let liked = LibraryActions.cachedLike(vid) == "LIKE"
+            let disliked = LibraryActions.cachedLike(vid) == "DISLIKE"
             ControlGroup {
                 Button {
                     Task { await SongRatingActions.toggleLike(videoId: vid, controller: controller, toast: toast) }
@@ -644,122 +640,42 @@ struct NowPlayingMoreMenuContent: View {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
         }
-        Divider()
+    }
 
-        // Quality / format — only for the track actually playing, same gate as
-        // SongActionButtons: a row opened from a list has no stream to change.
-        if entry.id == controller.current?.id {
-            if controller.canUpgradeQuality {
-                Button("Upgrade Quality", systemImage: "sparkles") {
-                    controller.upgradeQuality()
-                }
-            }
-            if controller.canRevertToOriginal {
-                Button("Revert to Original", systemImage: "arrow.uturn.backward") {
-                    controller.revertToOriginal()
-                }
-            }
-            if controller.canUpgradeQuality || controller.canRevertToOriginal {
-                Divider()
+    @ViewBuilder private var songRows: some View {
+        if shown(.playNext) {
+            Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                controller.playNext(entry)
+                toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
             }
         }
-
-        // Library & queue.
-        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-            controller.playNext(entry)
-            toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
-        }
-        Button("Add to Queue", systemImage: "text.badge.plus") {
-            controller.addToQueue(entry)
-            toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
-        }
-        Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") {
-            controller.playRadio(entry)
-        }
-        if auth.signedIn, let vid {
-            Button("Add to Playlist…", systemImage: "music.note.list") {
-                appModel.playlistPicker = PlaylistPickerRequest(videoId: vid, title: entry.title)
+        if shown(.addToQueue) {
+            Button("Add to Queue", systemImage: "text.badge.plus") {
+                controller.addToQueue(entry)
+                toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
             }
         }
-        if !entry.isLocal {
-            downloadRow
-        }
-        if let vid, StreamFileCache.shared.path(for: vid) != nil {
+        row(.radio)
+        row(.addToPlaylist)
+        if shown(.download), !entry.isLocal { downloadRow }
+        if shown(.removeFromCache), let vid = entry.videoId, StreamFileCache.shared.path(for: vid) != nil {
             Button("Remove from Cache", systemImage: "trash", role: .destructive) {
                 Task { await StreamFileCache.shared.remove(vid) }
                 toast.show(String(localized: "Removed from cache"))
             }
         }
-        Divider()
-
-        // Navigation.
-        if let albumId = entry.albumId {
+        if shown(.openAlbum), let albumId = entry.albumId {
             Button("Open Album", systemImage: "square.stack") {
                 appModel.openFromMenu(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
             }
         }
-        OpenArtistAction(artist: entry.artist, artistId: entry.artistId)
-        if SongInfoLoader.supports(entry) {
-            Button("Song Info…", systemImage: "info.circle") {
-                SongInfoPresenter.shared.show(entry)
-            }
-        }
-        if entry.albumId != nil || entry.artistId != nil {
-            Divider()
-        }
+        if shown(.openArtist) { OpenArtistAction(artist: entry.artist, artistId: entry.artistId) }
+        row(.songInfo)
+        row(.trackLog)
+    }
 
-        // Player tools. Sheet rows dispatch async so the menu tears down
-        // before the sheet presents.
-        if controller.bestPartMs != nil, entry.id == controller.current?.id {
-            Button("Skip to Best Part", systemImage: "forward.end") {
-                controller.skipToBestPart()
-            }
-        }
-        SleepTimerMenu()
-        // The same popup "Mixing" opens mid-blend, on the transition still to
-        // come.
-        if controller.automixEnabled {
-            Button("Automix overview", systemImage: "waveform") {
-                DispatchQueue.main.async { showMixView = true }
-            }
-        }
-        Button("Speed & Pitch…", systemImage: "gauge.with.needle") {
-            DispatchQueue.main.async { showSpeedPitch = true }
-        }
-        if !controller.lyrics.isEmpty {
-            Button("Lyrics Offset…", systemImage: "text.quote") {
-                DispatchQueue.main.async { showLyricsOffset = true }
-            }
-        }
-        LyricsSourceButton { showLyricsSources = true }
-        #if os(iOS)
-        if LyricsWindow.supported, LyricsWindow.shared.on || !controller.lyrics.isEmpty {
-            Button(
-                LyricsWindow.shared.on ? "Turn Off Floating Lyrics" : "Floating Lyrics",
-                systemImage: LyricsWindow.shared.on ? "pip.exit" : "pip.enter"
-            ) {
-                LyricsWindow.shared.toggle(controller)
-                if LyricsWindow.shared.on {
-                    toast.show(String(localized: "The lyrics float over other apps when you leave BitChord"))
-                }
-            }
-        }
-        if islandLyrics || islandProgress || !controller.lyrics.isEmpty {
-            Picker(selection: islandStyle) {
-                Text("Off").tag(IslandLyrics.off)
-                Text("Animated").tag(IslandLyrics.animated)
-                if LyricProgressTask.supported {
-                    Text("Like a Download (Trial)").tag(IslandLyrics.progress)
-                }
-            } label: {
-                Label("Dynamic Island Lyrics", systemImage: "platter.filled.top.iphone")
-            }
-            .pickerStyle(.menu)
-        }
-        #endif
-        if let onShareLyrics {
-            Button("Share Lyrics…", systemImage: "quote.bubble", action: onShareLyrics)
-        }
+    @ViewBuilder private func row(_ feature: PlayerFeature) -> some View {
+        if shown(feature), let found = tool(feature) { PlayerToolRow(tool: found) }
     }
 
     private var shareURL: URL {
@@ -837,6 +753,63 @@ struct LyricsSourceButton: View {
         return String(localized: "Lyrics by \(source)")
     }
 }
+
+#if os(iOS)
+/// How the lyrics show in the Dynamic Island, and whether they are alone there.
+struct IslandLyricsPicker: View {
+    @Environment(PlaybackController.self) private var controller
+    @Environment(ToastCenter.self) private var toast
+    @AppStorage("lyrics_live_activity") private var animated = false
+    @AppStorage("lyrics_island_progress") private var progress = false
+    @AppStorage(Customize.islandAloneKey) private var alone = false
+
+    enum Style: CaseIterable, Identifiable {
+        case off, animated, progress
+
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .off: String(localized: "Off")
+            case .animated: String(localized: "Animated")
+            case .progress: String(localized: "Like a Download")
+            }
+        }
+
+        @MainActor static var offered: [Style] { LyricProgressTask.supported ? allCases : [.off, .animated] }
+    }
+
+    var body: some View {
+        Picker("Dynamic Island Lyrics", selection: Binding(get: { style }, set: choose)) {
+            ForEach(Style.offered) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.inline)
+        if style != .off {
+            Toggle("Hide the Music Player There", systemImage: "rectangle.compress.vertical", isOn: Binding(
+                get: { alone }, set: { alone = $0; controller.audioPolicyChanged() }
+            ))
+        }
+    }
+
+    private var style: Style { animated ? .animated : progress ? .progress : .off }
+
+    private func choose(_ style: Style) {
+        Self.use(style, controller: controller)
+        guard style != .off else { return }
+        toast.show(String(localized: "The lyrics show in the Dynamic Island and on the Lock Screen when you leave BitChord"))
+        guard style == .progress else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if let problem = LyricProgressTask.shared.problem { toast.show(problem, kind: .failure) }
+        }
+    }
+
+    static func use(_ style: Style, controller: PlaybackController) {
+        LyricActivityController.shared.set(style == .animated)
+        LyricProgressTask.shared.set(style == .progress)
+        controller.audioPolicyChanged()
+    }
+}
+#endif
 
 /// One implementation of "rate the playing track" and "download it".
 ///
@@ -1491,20 +1464,28 @@ struct SleepTimerMenu: View {
 
     var body: some View {
         Menu {
-            Button("Sleep 15 min") { controller.startSleep(minutes: 15) }
-            Button("Sleep 30 min") { controller.startSleep(minutes: 30) }
-            Button("Sleep 45 min") { controller.startSleep(minutes: 45) }
-            Button("Sleep 60 min") { controller.startSleep(minutes: 60) }
-            Button("Stop after this track") { controller.startSleepAfterTrack() }
-            if controller.sleepTimerStatus != nil {
-                Button("Cancel timer", role: .destructive) { controller.cancelSleep() }
-            }
+            SleepTimerChoices()
         } label: {
             if let status = controller.sleepTimerStatus {
                 Label("Sleep timer · \(status)", systemImage: "moon.zzz")
             } else {
                 Label("Sleep timer", systemImage: "moon.zzz")
             }
+        }
+    }
+}
+
+struct SleepTimerChoices: View {
+    @Environment(PlaybackController.self) private var controller
+
+    var body: some View {
+        Button("Sleep 15 min") { controller.startSleep(minutes: 15) }
+        Button("Sleep 30 min") { controller.startSleep(minutes: 30) }
+        Button("Sleep 45 min") { controller.startSleep(minutes: 45) }
+        Button("Sleep 60 min") { controller.startSleep(minutes: 60) }
+        Button("Stop after this track") { controller.startSleepAfterTrack() }
+        if controller.sleepTimerStatus != nil {
+            Button("Cancel timer", role: .destructive) { controller.cancelSleep() }
         }
     }
 }

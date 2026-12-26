@@ -6,7 +6,7 @@
 # the pause cause, whether a track is loaded, and the platform guards. This
 # compiles the real policy and pins the rules that are easy to get wrong:
 # a user pause blocks the resume, a route-disconnect pause does not, and the
-# Connect/interruption guards each independently block it.
+# party/Connect/interruption guards each independently block it.
 #
 # Run: scripts/check-bluetooth-resume.sh
 set -uo pipefail

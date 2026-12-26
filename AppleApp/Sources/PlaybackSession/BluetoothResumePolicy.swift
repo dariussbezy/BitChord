@@ -7,8 +7,8 @@ import Foundation
 /// Upstream (`PlaybackService.resumeAfterBluetoothAudioConnects`) resumes when
 /// the setting is on, the listener did not pause manually, a track is loaded,
 /// and playback is not already running. This port adds the platform guards:
-/// no audio interruption, no other app playing audio, and no
-/// BitChord Connect remote session.
+/// no audio interruption, no other app playing audio, no Listen Together party
+/// the listener is a guest in, and no BitChord Connect remote session.
 ///
 /// iOS limit: a suspended or terminated app gets no route notification, so
 /// this only fires while BitChord is open or in the background.
@@ -48,6 +48,7 @@ enum BluetoothResumePolicy {
         hasPausedTrack: Bool,
         isInterrupted: Bool,
         isOtherAudioPlaying: Bool,
+        isPartyGuest: Bool,
         isConnectSessionActive: Bool
     ) -> Bool {
         guard settingEnabled else { return false }
@@ -59,6 +60,7 @@ enum BluetoothResumePolicy {
         guard hasPausedTrack else { return false }
         guard !isInterrupted else { return false }
         guard !isOtherAudioPlaying else { return false }
+        guard !isPartyGuest else { return false }
         guard !isConnectSessionActive else { return false }
         return true
     }

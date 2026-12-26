@@ -74,11 +74,6 @@ extension SettingsView {
         rows.row("Volume Slider", "hide volume bar") {
             Toggle("Volume Slider", isOn: inverted($hideVolume))
         }
-        rows.row("Best Part Button", "most replayed", "chorus", "heatmap", "skip") {
-            SettingsToggle("Best Part Button", detail: "Jumps to the most replayed moment", isOn: Binding(
-                get: { bestPartEnabled }, set: { bestPartEnabled = $0; controller.setBestPartEnabled($0) }
-            ))
-        }
         #if os(iOS)
         rows.row("Status Bar", "hide status bar", "immersive", "clock", "battery") {
             Toggle("Status Bar", isOn: inverted($hidePlayerStatusBar))
@@ -139,8 +134,22 @@ extension SettingsView {
             ))
         }
         #if os(iOS)
-        rows.row("Lyrics on Lock Screen", "live activity", "dynamic island", "lock screen", when: syncedLyrics) {
-            SettingsToggle("Lyrics on Lock Screen", detail: "The line being sung, also in the Dynamic Island", isOn: $lyricsLiveActivity)
+        rows.group("Dynamic Island", footer: "Lyrics show there and on the Lock Screen when you leave BitChord.")
+        rows.row("Dynamic Island Lyrics", "live activity", "lyrics on lock screen", when: syncedLyrics) {
+            SettingsPicker("Dynamic Island Lyrics", selection: Binding(
+                get: { lyricsLiveActivity ? .animated : lyricsIslandProgress ? .progress : .off },
+                set: { (style: IslandLyricsPicker.Style) in IslandLyricsPicker.use(style, controller: controller) }
+            )) {
+                ForEach(IslandLyricsPicker.Style.offered) { Text($0.title).tag($0) }
+            }
+        }
+        rows.row("Hide the Music Player There", "dynamic island", "activity", "collapse", "minimize",
+                 when: syncedLyrics && (lyricsLiveActivity || lyricsIslandProgress)) {
+            SettingsToggle(
+                "Hide the Music Player There",
+                detail: "Leaves the island to the lyrics. The Lock Screen, Control Center and headphone buttons lose the player meanwhile.",
+                isOn: Binding(get: { lyricsIslandAlone }, set: { lyricsIslandAlone = $0; controller.audioPolicyChanged() })
+            )
         }
         #endif
 

@@ -111,6 +111,16 @@ fn transparent_playback_rate_refuses_apple_style_warps() {
 }
 
 #[test]
+fn a_song_is_sped_up_only_when_that_was_asked_for() {
+    use super::super::edges::rate_within;
+    assert!(rate_within(122.0, 120.0, MAX_BEATMATCH_STRETCH, false).is_none());
+    let rate = rate_within(122.0, 120.0, MAX_BEATMATCH_STRETCH, true).unwrap();
+    assert!((rate - 122.0 / 120.0).abs() < 1e-4, "rate {rate}");
+    // However it is asked for, never by much.
+    assert!(rate_within(140.0, 120.0, MAX_BEATMATCH_STRETCH, true).is_none());
+}
+
+#[test]
 fn dj_assisted_near_tempo_does_not_stretch() {
     // Same tempo neighbourhood, weak grids → DjAssisted. Must keep unity
     // rate and ride filters rather than warp (Apple's failure mode).

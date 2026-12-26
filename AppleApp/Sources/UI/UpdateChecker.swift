@@ -7,13 +7,15 @@ import UIKit
 /// One latest-release record supplies version, notes and the platform download.
 @MainActor @Observable final class UpdateChecker {
     static let shared = UpdateChecker()
-    static let latestReleaseURL = URL(string: "https://github.com/bagumamartin/BitChord/releases/latest")!
+    static let latestReleaseURL = URL(string: HomeRepository.page + "/releases/latest")!
     /// The page a nightly listener opens: prereleases never answer "latest".
-    static let releasesListURL = URL(string: "https://github.com/bagumamartin/BitChord/releases")!
+    static let releasesListURL = URL(string: HomeRepository.page + "/releases")!
     private(set) var available: AppReleaseUpdate?
     private(set) var latest: AppReleaseUpdate?
     private(set) var checking = false
     private(set) var lastCheckedAt: Date?
+    /// GitHub answered that nothing has been published yet.
+    private(set) var nothingPublished = false
     var problem: String?
 
     /// Read per check, so a channel switch is honoured without a restart.
@@ -41,6 +43,7 @@ import UIKit
     var status: String {
         if checking { return String(localized: "Checking the \(channel.label) channel for updates…") }
         if let problem { return problem }
+        if nothingPublished { return String(localized: "No release has been published yet.") }
         guard let latest else { return String(localized: "The \(channel.label) channel has not been checked yet.") }
         switch comparison {
         case .newer: return String(localized: "Update available · \(latest.identity.label)")
@@ -60,7 +63,12 @@ import UIKit
         checking = true
         problem = nil
         defer { checking = false }
+        nothingPublished = false
         guard let release = await fetchLatest() else {
+            if nothingPublished {
+                (latest, available, lastCheckedAt) = (nil, nil, Date())
+                return nil
+            }
             problem = String(localized: "Couldn’t check GitHub. The last known release may be out of date; try again.")
             return nil
         }
@@ -97,22 +105,25 @@ import UIKit
     private func fetchLatest() async -> AppReleaseUpdate? {
         do {
             if channel == .nightly {
-                let data = try await fetch(URL(string: "https://api.github.com/repos/bagumamartin/BitChord/releases?per_page=30")!)
+                let data = try await fetch(URL(string: HomeRepository.api + "/releases?per_page=30")!)
                 let payloads = try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
                 guard let payload = payloads.first(where: { $0.prerelease && $0.tag_name.hasPrefix("nightly-v") }) else { return nil }
                 return try await update(from: payload)
             }
-            let data = try await fetch(URL(string: "https://api.github.com/repos/bagumamartin/BitChord/releases/latest")!)
+            let data = try await fetch(URL(string: HomeRepository.api + "/releases/latest")!)
             let payload = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
             guard !payload.draft, !payload.prerelease else { return nil }
             return try await update(from: payload)
+        } catch let error as URLError where error.code == .resourceUnavailable {
+            nothingPublished = true
+            return nil
         } catch { return nil }
     }
     /// One GitHub release object as this app can offer it, or nil when the
     /// payload fails the checks that make a notice trustworthy.
     private func update(from payload: GitHubReleasePayload) async throws -> AppReleaseUpdate? {
         guard let page = URL(string: payload.html_url), page.scheme == "https", page.host == "github.com",
-              page.path.hasPrefix("/bagumamartin/BitChord/releases/tag/") else { return nil }
+              page.path.hasPrefix(HomeRepository.path + "/releases/tag/") else { return nil }
         // A nightly tag carries its channel as a prefix; the version under it
         // is the plain number the manifest and the installed build use.
         let version = payload.tag_name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "^(?:nightly-)?[vV]", with: "", options: .regularExpression)
@@ -124,7 +135,7 @@ import UIKit
         #else
         let platform = "macos"
         #endif
-        let prefix = "/bagumamartin/BitChord/releases/download/\(payload.tag_name)/"
+        let prefix = HomeRepository.path + "/releases/download/\(payload.tag_name)/"
         let assets = payload.assets.filter { $0.url?.path.hasPrefix(prefix) == true }
         var manifest: ReleaseManifest?
         let manifests = assets.filter { $0.name == "release.json" }
@@ -160,6 +171,8 @@ import UIKit
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             if http.statusCode == 200 { return data }
+            // A repository without a release has no latest one.
+            if http.statusCode == 404, target.host == "api.github.com" { throw URLError(.resourceUnavailable) }
             // Only the validated manifest needs GitHub's signed asset redirect.
             // Re-evaluate proxy routing for every hop without forwarding headers.
             guard url.host == "github.com", url.lastPathComponent == "release.json",

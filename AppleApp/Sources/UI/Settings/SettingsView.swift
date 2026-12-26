@@ -54,6 +54,8 @@ struct SettingsView: View {
     @AppStorage("lyrics_blur") var lyricsBlur = true
     @AppStorage("player_lyric_line") var playerLyricLine = true
     @AppStorage("lyrics_live_activity") var lyricsLiveActivity = false
+    @AppStorage("lyrics_island_progress") var lyricsIslandProgress = false
+    @AppStorage(Customize.islandAloneKey) var lyricsIslandAlone = false
     @AppStorage("show_music_videos") var showMusicVideos = false
     @State var videoOverCellular = PlatformSettings.shared.getBoolean(key: "video_over_cellular", default: false)
     @State var syncedLyrics = PlatformSettings.shared.getBoolean(key: "synced_lyrics", default: true)
@@ -87,7 +89,6 @@ struct SettingsView: View {
         PlatformSettings.shared.getString(key: "lyrics_source_order", default: LyricsSourceNames.defaultEnabled)
     )
     @State var playbackSpeed = Double(PlatformSettings.shared.getFloat(key: "playback_speed", default: 1))
-    @State var bestPartEnabled = PlatformSettings.shared.getBoolean(key: "best_part_enabled", default: true)
     @State var stopBackground = PlatformSettings.shared.getBoolean(key: "stop_when_backgrounded", default: false)
     @State var stopMusicOnClose = PlatformSettings.shared.getBoolean(key: "stop_music_on_close", default: false)
     @State var hidePlayerStatusBar = PlatformSettings.shared.getBoolean(key: "hide_status_bar_in_player", default: false)
@@ -315,7 +316,7 @@ struct SettingsView: View {
     /// The pages of Settings. Raw values are the names deep links use, so they
     /// outlive the titles.
     enum SettingsSection: String, CaseIterable, Identifiable {
-        case account
+        case account, customize
         case sources, audioQuality, playback, transitions, lyrics
         case appearance, nowPlaying
         case downloads, yourData
@@ -327,6 +328,7 @@ struct SettingsView: View {
         /// kept, and the rest.
         static let grouped: [[SettingsSection]] = [
             [.account],
+            [.customize],
             [.sources, .audioQuality, .playback, .transitions, .lyrics],
             [.appearance, .nowPlaying],
             [.downloads, .yourData],
@@ -336,6 +338,7 @@ struct SettingsView: View {
         var title: String {
             switch self {
             case .account: return String(localized: "Accounts")
+            case .customize: return String(localized: "Customize")
             case .sources: return String(localized: "Sources")
             case .audioQuality: return String(localized: "Audio")
             case .playback: return String(localized: "Playback")
@@ -353,6 +356,7 @@ struct SettingsView: View {
         var systemImage: String {
             switch self {
             case .account: return "person.crop.circle"
+            case .customize: return "wand.and.stars"
             case .sources: return "square.stack.3d.up"
             case .audioQuality: return "hifispeaker"
             case .playback: return "play.circle"
@@ -390,6 +394,7 @@ struct SettingsView: View {
         var rows = SettingsRows(query: search, sectionTitle: section.title)
         switch section {
         case .account: buildAccountRows(&rows)
+        case .customize: buildCustomizeRows(&rows)
         case .sources: buildSourcesRows(&rows)
         case .audioQuality: buildAudioRows(&rows)
         case .playback: buildPlaybackRows(&rows)

@@ -132,6 +132,9 @@ struct PlayerScrubber: View {
     @Binding var scrubbing: Bool
     @Binding var mixViewOpen: Bool
     var showTotalDuration: Bool
+    /// What is playing, between the two times, when the listener wants it there.
+    var quality: PlaybackQualityBadge?
+    var onQuality: () -> Void = {}
     var onRelease: () -> Void
 
     @Environment(PlaybackController.self) private var controller
@@ -198,6 +201,15 @@ struct PlayerScrubber: View {
                         Text(trailing)
                             .frame(minWidth: 48, alignment: .trailing)
                     }
+                }
+                if let quality {
+                    Button(action: onQuality) { QualityMark(badge: quality, style: PlayerLook.shared.style) }
+                        .buttonStyle(PlayerPressStyle(disc: nil, pressedScale: 0.94))
+                        .opacity(pulse.labelShown ? 0 : 1)
+                        .animation(.easeInOut(duration: 0.4), value: pulse.labelShown)
+                        .accessibilityHidden(pulse.labelShown)
+                        .accessibilityLabel([quality.title, quality.activity].compactMap { $0 }.joined(separator: ", "))
+                        .accessibilityHint("Shows the audio pipeline")
                 }
                 // "Mixing", breathing on the same beat; tapping it opens the
                 // mix view.

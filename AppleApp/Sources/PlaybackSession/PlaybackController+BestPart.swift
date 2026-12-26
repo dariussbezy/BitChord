@@ -39,7 +39,7 @@ extension PlaybackController {
     /// again on every tick. `bestPartPositionDidUpdate` clears a part that has
     /// been passed.
     var showsBestPartPill: Bool {
-        guard bestPartEnabled, !smartMixInProgress else { return false }
+        guard PlayerLook.shared.place(.bestPart) == .player, !smartMixInProgress else { return false }
         guard _bestPartMs != nil, let id = current?.videoId else { return false }
         return !_bestPartHeardIds.contains(id)
     }
@@ -85,19 +85,17 @@ extension PlaybackController {
     // bestPartFetchGeneration) live on the PlaybackController class itself —
     // Swift extensions cannot hold stored properties.
 
-    /// Whether the Best Part feature is enabled (settings toggle, default ON).
-    var bestPartEnabled: Bool {
-        PlatformSettings.shared.getBoolean(key: "best_part_enabled", default: true)
-    }
+    /// Whether the best part is offered anywhere, so worth looking up.
+    var bestPartEnabled: Bool { Customize.place(.bestPart) != .off }
 
-    func setBestPartEnabled(_ enabled: Bool) {
-        PlatformSettings.shared.putBoolean(key: "best_part_enabled", value: enabled)
-        if !enabled {
+    /// It was given a place, or lost the one it had.
+    func bestPartPlaceChanged() {
+        if !bestPartEnabled {
             _bestPartMs = nil
             bestPartFetchGeneration &+= 1
             bestPartFetchTask?.cancel()
             bestPartFetchTask = nil
-        } else if let entry = current, let videoId = entry.videoId {
+        } else if _bestPartMs == nil, let entry = current, let videoId = entry.videoId {
             scheduleBestPartFetch(for: entry, videoId: videoId)
         }
     }

@@ -411,6 +411,8 @@ enum LyricStyle {
     static let unsungAlpha = 0.45
     static let backingAlpha = 0.72
     static let backingScale: CGFloat = 23.0 / 34.0
+    static let subScale: CGFloat = 0.55
+    static let subAlpha = 0.72
     static let wipeFeather: CGFloat = 30
     static let wordRise: CGFloat = 3
     /// How much a held note grows for each second it is held, and at most.
@@ -501,6 +503,8 @@ struct LyricRowView: View, Equatable {
     let document: ObjectIdentifier
     /// What the row's lines were broken for. Nil while they break by themselves.
     let setting: LyricSetting?
+    /// The translation or romanization, small under the words it stands for.
+    let sub: String?
     let active: Bool
     let look: LyricRowLook
     let fontSize: CGFloat
@@ -517,7 +521,7 @@ struct LyricRowView: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: LyricRowView, rhs: LyricRowView) -> Bool {
-        lhs.row.id == rhs.row.id && lhs.document == rhs.document && lhs.setting == rhs.setting && lhs.active == rhs.active &&
+        lhs.row.id == rhs.row.id && lhs.document == rhs.document && lhs.setting == rhs.setting && lhs.sub == rhs.sub && lhs.active == rhs.active &&
             lhs.look == rhs.look && lhs.fontSize == rhs.fontSize && lhs.duet == rhs.duet &&
             lhs.picked == rhs.picked && lhs.picking == rhs.picking && lhs.looped == rhs.looped && lhs.tapMode == rhs.tapMode &&
             lhs.offsetMs == rhs.offsetMs && (!lhs.active || (lhs.clock.playing == rhs.clock.playing && lhs.clock.rate == rhs.clock.rate))
@@ -533,6 +537,17 @@ struct LyricRowView: View, Equatable {
                      // As bright as the lead while it waits, under its own dimming.
                      unsung: LyricStyle.unsungAlpha / LyricStyle.backingAlpha, glow: false)
                     .opacity(LyricStyle.backingAlpha)
+            }
+            if let sub {
+                Text(verbatim: sub)
+                    .scaledFont(size: fontSize * LyricStyle.subScale, weight: .semibold, design: .default)
+                    .foregroundStyle(.white.opacity(LyricStyle.subAlpha))
+                    .multilineTextAlignment(row.secondVoice ? .trailing : .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .environment(\.layoutDirection, lyricTextIsRightToLeft(sub) ? .rightToLeft : .leftToRight)
+                    .padding(.top, 2)
+                    .opacity(look.alpha)
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: row.secondVoice ? .trailing : .leading)

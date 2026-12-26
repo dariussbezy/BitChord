@@ -24,6 +24,7 @@ import IOKit
 struct NowPlayingView: View {
     @Environment(PlaybackController.self) var controller
     @Environment(AppModel.self) var appModel
+    @Environment(PartyStore.self) var party
     @Environment(\.dismiss) var dismiss
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -67,6 +68,9 @@ struct NowPlayingView: View {
     @AppStorage("canvas_backdrop_blur") var canvasBackdropBlur: Double = 30
     /// Whether the animated Canvas backdrop is shown behind the lyrics pane.
     @AppStorage("canvas_backdrop_enabled") var canvasBackdropEnabled = true
+    /// What one of the player's features opened over it. From here: a sheet of
+    /// the window's cannot rise over the player on iPhone.
+    @State var sheet: PlayerSheet?
     @State var showLyricsOffset = false
     @State var showLyricsSources = false
     @State var showSpeedPitch = false
@@ -135,6 +139,7 @@ struct NowPlayingView: View {
         #endif
         .modifier(KeepAwakeModifier(enabled: keepScreenOn))
         .overlay { MixViewOverlay(isPresented: $mixViewOpen).playerChrome() }
+        .sheet(item: $sheet) { PlayerSheetContent(sheet: $0).environment(controller) }
         .sheet(isPresented: $showLyricsOffset) {
             LyricsOffsetSheet()
                 .environment(controller)

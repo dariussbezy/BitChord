@@ -1518,30 +1518,13 @@ struct SearchView: View {
         )
         return List {
             // The songs lead: a half-typed query is usually a song to play, not
-            // words to finish.
-            if !media.songs.isEmpty {
-                Section("Songs") {
-                    ForEach(media.songs) { hit in
-                        typeaheadRow(hit)
-                    }
-                }
-            } else if typeaheadPending, typeaheadHits.isEmpty {
-                Section("Songs") {
-                    ForEach(0..<Self.typeaheadMaxSongs, id: \.self) { _ in
-                        SkeletonSongRow()
-                            .listRowInsets(EdgeInsets(top: 2, leading: 24, bottom: 2, trailing: 24))
-                            .searchRowChrome()
-                    }
-                }
-            }
-            Section("Suggestions") {
-                // The first row is the text as typed, named as the action it
-                // is, so running exactly what was asked is there even when the
-                // service completes it with nothing.
-                suggestionRow(term, isQueryAction: true)
-                ForEach(completions, id: \.self) { completion in
-                    suggestionRow(completion)
-                }
+            // words to finish. The other way round for who prefers it.
+            if songsFirst {
+                typeaheadSongs(media.songs)
+                typeaheadCompletions
+            } else {
+                typeaheadCompletions
+                typeaheadSongs(media.songs)
             }
             // Artists, albums and playlists, above the recents: that list is
             // long and used to push the answers below the fold.
@@ -1569,6 +1552,38 @@ struct SearchView: View {
         .listSectionSeparator(.hidden)
         .scrollContentBackground(.hidden)
     }
+
+    @ViewBuilder private func typeaheadSongs(_ songs: [SearchHitDTO]) -> some View {
+        if !songs.isEmpty {
+            Section("Songs") {
+                ForEach(songs) { hit in
+                    typeaheadRow(hit)
+                }
+            }
+        } else if typeaheadPending, typeaheadHits.isEmpty {
+            Section("Songs") {
+                ForEach(0..<Self.typeaheadMaxSongs, id: \.self) { _ in
+                    SkeletonSongRow()
+                        .listRowInsets(EdgeInsets(top: 2, leading: 24, bottom: 2, trailing: 24))
+                        .searchRowChrome()
+                }
+            }
+        }
+    }
+
+    private var typeaheadCompletions: some View {
+        Section("Suggestions") {
+            // The first row is the text as typed, named as the action it
+            // is, so running exactly what was asked is there even when the
+            // service completes it with nothing.
+            suggestionRow(term, isQueryAction: true)
+            ForEach(completions, id: \.self) { completion in
+                suggestionRow(completion)
+            }
+        }
+    }
+
+    private var songsFirst: Bool { PlayerLook.shared.on(.songsFirst) }
 
     /// The recents under the dropdown. While a term is typed they narrow to the
     /// three that match it (or the three most recent when none do), because the

@@ -32,6 +32,8 @@ final class SungLineReader {
     private var timeline: LyricTimeline?
     private var lines: [LyricLineDto] = []
     private var starts: [Int64] = []
+    /// Lines already cut into pieces, for one room and one measure.
+    private var cut: [Int: LyricPieces] = [:]
     /// Goes up with every new lyric, or new timing of one.
     private(set) var edition = 0
 
@@ -42,6 +44,7 @@ final class SungLineReader {
     func read(_ lines: [LyricLineDto]) {
         if self.lines.count == lines.count, zip(self.lines, lines).allSatisfy({ $0 === $1 }) { return }
         self.lines = lines
+        cut = [:]
         timeline = !lines.isEmpty && LyricFocus.shared.isSynced(lines: lines)
             ? LyricTimeline(lines: lines, synced: true) : nil
         starts = timeline == nil ? [] : LyricTimeline.startTimes(lines)
@@ -63,6 +66,37 @@ final class SungLineReader {
         guard timeline != nil else { return Lines() }
         let row = number(at: clock(player))
         return Lines(line: text(at: row), next: text(after: row))
+    }
+
+    /// The same for a place with one row for each, `room` wide: a longer line
+    /// comes in pieces as it is sung, the next of them as what is next.
+    func sungInPieces(by player: PlaybackController, room: Double, measure: (String) -> Double) -> Lines {
+        guard timeline != nil else { return Lines() }
+        let ms = clock(player), row = number(at: ms)
+        let coming = { [self] () -> String? in
+            lines.indices.first { $0 > row && !lines[$0].isGap }.flatMap { pieces(of: $0, room: room, measure: measure)?.pieces.first?.text }
+        }
+        guard let line = pieces(of: row, room: room, measure: measure) else { return Lines(line: nil, next: coming()) }
+        let now = line.index(at: ms)
+        return Lines(line: line.pieces[now].text, next: now + 1 < line.pieces.count ? line.pieces[now + 1].text : coming())
+    }
+
+    private func pieces(of row: Int, room: Double, measure: (String) -> Double) -> LyricPieces? {
+        if let made = cut[row] { return made }
+        guard let text = text(at: row) else { return nil }
+        let line = lines[row], start = starts.indices.contains(row) ? starts[row] : line.timeMs
+        let timed = line.words.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        let words = timed.isEmpty ? text.split(whereSeparator: \.isWhitespace).map(String.init)
+            : timed.map { $0.text.trimmingCharacters(in: .whitespaces) }
+        // Until its known end, or for most of the way to the next line.
+        let next = row + 1 < starts.count ? starts[row + 1] : start + 6_000
+        let until = line.hasKnownEnd && line.endMs > start ? line.endMs : start + min(6_000, max(0, next - start) * 9 / 10)
+        let made = LyricPieces(
+            words: words, starts: timed.map { $0.startMs > 0 ? $0.startMs : nil }, from: start, until: until,
+            room: room, written: LyricLetters.text, measure: measure
+        )
+        cut[row] = made
+        return made
     }
 
     /// The line at `ms`, and up to `count` changes within the next two minutes.

@@ -89,19 +89,35 @@ extension NowPlayingView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Lyrics and Up Next, one towards each end, and nothing between them.
-    /// Where the sound goes is a setting, in Settings › Audio.
+    /// Lyrics and Up Next, one towards each end, and between them whatever the
+    /// listener put on the player: nothing, to begin with.
     var playerActionRow: some View {
         VStack(spacing: 10) {
             GeometryReader { geometry in
-                HStack {
+                let tools = paneTools
+                HStack(spacing: 0) {
                     lyricsActionGlyph
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 8)
+                    if !tools.isEmpty {
+                        PlayerToolBar(tools: tools, style: PlayerLook.shared.style)
+                            .layoutPriority(1)
+                            .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                        Spacer(minLength: 8)
+                    }
                     queueActionGlyph
                 }
-                .padding(.horizontal, actionRowEdgeInset(width: geometry.size.width))
+                .padding(.horizontal, actionRowEdgeInset(width: geometry.size.width, tools: tools.count))
+                .animation(motionReduced ? .easeOut(duration: 0.15) : .smooth(duration: 0.34), value: tools.map(\.id))
             }
             .frame(height: 44)
+
+            if PlayerLook.shared.on(.outputName), let outputName {
+                Text(outputName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+                    .transition(.opacity)
+            }
 
             if let error = controller.lastError, !error.isEmpty {
                 HStack(spacing: 10) {
@@ -133,16 +149,20 @@ extension NowPlayingView {
     }
 
     /// Where the action row's two 44pt buttons start in from either edge: their
-    /// centres stand a fifth of the way in, as in Music.
-    func actionRowEdgeInset(width: CGFloat) -> CGFloat {
-        max(0, width * 0.2 - 22)
+    /// centres stand a fifth of the way in, as in Music, or further out to make
+    /// room for the buttons between them.
+    func actionRowEdgeInset(width: CGFloat, tools: Int = 0) -> CGFloat {
+        let inset = max(0, width * 0.2 - 22)
+        guard tools > 0 else { return inset }
+        let bar = PlayerToolBar.width(of: tools, style: PlayerLook.shared.style)
+        return max(16, min(inset, (width - bar - 2 * (44 + 14)) / 2))
     }
 
     /// Where the two glyphs' ink starts in from either edge: the button inset,
     /// the 24pt image's place in its 44pt button, and the 2 of 24 units each
     /// drawing leaves clear at its outer side.
     func actionGlyphInkInset(width: CGFloat) -> CGFloat {
-        actionRowEdgeInset(width: width) + (44 - 24) / 2 + 2
+        actionRowEdgeInset(width: width, tools: paneTools.count) + (44 - 24) / 2 + 2
     }
 
     func actionGlyph(
@@ -164,7 +184,7 @@ extension NowPlayingView {
         }
     }
 
-    /// The Up Next glyph with a mark for shuffle and repeat while they are on.
+    /// The Up Next glyph with a mark for the queue modes that are on.
     /// They go while the queue is open, where the switches themselves are.
     var queueActionGlyph: some View {
         let queueOpen = pane == .queue

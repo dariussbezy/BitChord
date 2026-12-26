@@ -138,6 +138,22 @@ struct RootView: View {
             DownloadManagerView()
         }
         #endif
+        // Listen Together, presented over whatever the listener was doing. A party
+        // invite is a request to look at a party, and the screen that answers it has
+        // to be the one that arrives.
+        .sheet(isPresented: Binding(
+            get: { appModel.listenTogetherPresented },
+            set: { appModel.listenTogetherPresented = $0 }
+        )) {
+            NavigationStack { ListenTogetherView() }
+        }
+        .sheet(isPresented: Binding(
+            get: { appModel.partyMembersPresented },
+            set: { appModel.partyMembersPresented = $0 }
+        )) {
+            PartyMembersSheet()
+                .environment(PartyStore.shared)
+        }
         // The first-run model offer. Its own sheet at the root, because it is the
         // one question the app asks before it has been used at all and it must not
         // be attached to a screen the listener might never open.

@@ -110,6 +110,25 @@ final class AuthController {
         Task { await refreshAccount() }
     }
 
+    /// The account, pushed to the one place that keeps a copy for anybody else who
+    /// wants it.
+    ///
+    /// Listen Together needs a name and a face for its member rows, and it needs them
+    /// on *every* device in the party rather than just this one — so the account has
+    /// to travel with a join request rather than each device fetching it. A fetch at
+    /// join time would be a visible stall on a LAN-scale feature, so it is cached
+    /// here instead and refreshed whenever the account actually changes.
+    private func publishAccount() {
+        MainActor.assumeIsolated {
+            PartyAccountCache.update(
+                name: accountName,
+                email: accountEmail,
+                avatarUrl: accountPhotoUrl
+            )
+            PartyStore.shared.accountChanged()
+        }
+    }
+
     /// Installs a freshly captured session.
     ///
     /// Validate the candidate against the page's chosen identity before writing
@@ -207,6 +226,7 @@ final class AuthController {
                     self.accountName = info.name
                     self.accountEmail = info.email
                     self.accountPhotoUrl = info.photoUrl
+                    self.publishAccount()
                     Task { await self.refreshAccount(); await self.refreshChannels() }
                     onComplete?(true)
                 }
@@ -308,6 +328,7 @@ final class AuthController {
             accountName = listeningAs?.displayName
             accountEmail = listeningAs?.email
             accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            publishAccount()
             Task { await refreshAccount() }
             return
         }
@@ -319,6 +340,7 @@ final class AuthController {
         sessionUnavailableReason = nil
         sessionEpoch += 1
         refreshAccounts()
+        publishAccount()
     }
 
     // ---- Listening as --------------------------------------------------------
@@ -379,6 +401,7 @@ final class AuthController {
             accountName = listeningAs?.displayName
             accountEmail = listeningAs?.email
             accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            publishAccount()
             Task { await refreshAccount() }
         }
     }
@@ -394,6 +417,7 @@ final class AuthController {
             accountName = listeningAs?.displayName
             accountEmail = listeningAs?.email
             accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            publishAccount()
             Task { await refreshAccount() }
         }
         return moved
@@ -492,6 +516,7 @@ final class AuthController {
             accountName = listeningAs?.displayName
             accountEmail = listeningAs?.email
             accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            publishAccount()
             Task { await refreshAccount() }
         } else {
             _ = AuthBridge.shared.applyCookie(cookieHeader: nil)
@@ -501,6 +526,7 @@ final class AuthController {
             accountPhotoUrl = nil
             sessionEpoch += 1
             refreshAccounts()
+            publishAccount()
         }
         return true
     }
@@ -534,6 +560,7 @@ final class AuthController {
                             self.accountEmail = info.email
                             self.accountPhotoUrl = info.photoUrl
                             self.sessionUnavailableReason = nil
+                            self.publishAccount()
                             self.publishSharedSession(info: info)
                         } else if self.signedIn, self.sessionEpoch == epoch {
                             self.sessionUnavailableReason = message ?? String(localized: "Your saved session could not be verified.")

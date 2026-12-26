@@ -69,13 +69,13 @@ extension SettingsView {
 
         rows.group()
         rows.row("GitHub", "source code", "website") {
-            webRow("GitHub", "https://github.com/bagumamartin/BitChord")
+            webRow("GitHub", HomeRepository.page)
         }
         rows.row("Discord Community", "chat", "help", "support") {
             webRow("Discord Community", "https://discord.gg/pDdKfrdHY6")
         }
-        rows.row("Developer", "contact", "author") {
-            webRow("Developer", "https://github.com/bagumamartin")
+        rows.row("Original BitChord for Apple", "developer", "author", "martin baguma", "upstream") {
+            webRow("Original BitChord for Apple", "https://github.com/bagumamartin/BitChord")
         }
 
         rows.group()

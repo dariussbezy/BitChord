@@ -14,7 +14,7 @@ struct ReleaseNotesEntry: Identifiable {
 /// are not plain app versions (the Automix model releases, for example) and
 /// drafts or pre-releases are left out.
 enum ReleaseHistory {
-    private static let listURL = URL(string: "https://api.github.com/repos/bagumamartin/BitChord/releases?per_page=50")!
+    private static let listURL = URL(string: HomeRepository.api + "/releases?per_page=50")!
 
     /// Releases newer than `installed` up to and including `through`.
     static func entries(after installed: String, through: String) async -> [ReleaseNotesEntry]? {
@@ -32,7 +32,7 @@ enum ReleaseHistory {
             guard !payload.draft, !payload.prerelease,
                   payload.tag_name.range(of: #"^[vV]?\d+\.\d+\.\d+$"#, options: .regularExpression) != nil,
                   let page = URL(string: payload.html_url), page.scheme == "https", page.host == "github.com",
-                  page.path.hasPrefix("/bagumamartin/BitChord/releases/tag/") else { return nil }
+                  page.path.hasPrefix(HomeRepository.path + "/releases/tag/") else { return nil }
             let version = payload.tag_name.replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
             let identity = ReleaseIdentity(version: version, build: nil)
             guard identity.compared(to: lower) == .newer,

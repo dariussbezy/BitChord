@@ -50,6 +50,7 @@ func base(
     hasPausedTrack: Bool = true,
     isInterrupted: Bool = false,
     isOtherAudioPlaying: Bool = false,
+    isPartyGuest: Bool = false,
     isConnectSessionActive: Bool = false
 ) -> Bool {
     P.shouldResume(
@@ -58,6 +59,7 @@ func base(
         hasPausedTrack: hasPausedTrack,
         isInterrupted: isInterrupted,
         isOtherAudioPlaying: isOtherAudioPlaying,
+        isPartyGuest: isPartyGuest,
         isConnectSessionActive: isConnectSessionActive
     )
 }
@@ -72,6 +74,7 @@ check("an interruption pause does not block the cause check",
 check("playing, loading, finished or empty blocks the resume", !base(hasPausedTrack: false))
 check("an active interruption blocks the resume", !base(isInterrupted: true))
 check("another app playing audio blocks the resume", !base(isOtherAudioPlaying: true))
+check("a Listen Together guest party blocks the resume", !base(isPartyGuest: true))
 check("a Connect remote session blocks the resume", !base(isConnectSessionActive: true))
 
 // The upstream default: the setting is off until the listener turns it on.

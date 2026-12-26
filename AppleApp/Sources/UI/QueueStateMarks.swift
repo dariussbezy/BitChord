@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The queue modes that are on, down the trailing side of a Queue button:
-/// shuffle and repeat, one small mark each, as in Music. A mode that is off has
-/// no mark, and with none on there is nothing.
+/// shuffle and repeat, one small mark each, as in Music, and AutoPlay and
+/// Automix for who wants them. A mode that is off has no mark, and with none on
+/// there is nothing.
 struct QueueStateMarks: ViewModifier {
     var size: CGFloat = 9
     /// How far the column stands out past the button.
@@ -13,13 +14,17 @@ struct QueueStateMarks: ViewModifier {
     @Environment(PlaybackController.self) private var controller
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Mark: Hashable { case shuffle, repeating(one: Bool) }
+    private enum Mark: Hashable { case shuffle, repeating(one: Bool), autoplay, automix }
 
     private var marks: [Mark] {
         guard shown else { return [] }
         var marks: [Mark] = []
         if controller.shuffleEnabled { marks.append(.shuffle) }
         if controller.repeatMode != .off { marks.append(.repeating(one: controller.repeatMode == .one)) }
+        if PlayerLook.shared.on(.queueMarks) {
+            if controller.autoplayEnabled { marks.append(.autoplay) }
+            if controller.automixEnabled { marks.append(.automix) }
+        }
         return marks
     }
 
@@ -46,6 +51,8 @@ struct QueueStateMarks: ViewModifier {
             switch mark {
             case .shuffle: Image(systemName: "shuffle")
             case .repeating(let one): Image(systemName: one ? "repeat.1" : "repeat")
+            case .autoplay: Image(systemName: "infinity")
+            case .automix: AutomixGlyph(size: size * 0.86)
             }
         }
         .font(.system(size: size * 0.56, weight: .bold))
@@ -58,6 +65,8 @@ struct QueueStateMarks: ViewModifier {
         switch mark {
         case .shuffle: String(localized: "Shuffle on")
         case .repeating(let one): one ? String(localized: "Repeat one") : String(localized: "Repeat all")
+        case .autoplay: String(localized: "AutoPlay on")
+        case .automix: String(localized: "AutoMix on")
         }
     }
 }

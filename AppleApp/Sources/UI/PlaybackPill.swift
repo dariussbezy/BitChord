@@ -102,6 +102,9 @@ struct PlaybackPill: View {
         .padding(.horizontal, inline ? 8 : 12)
         .padding(.vertical, inline ? 4 : 8)
         .modifier(MiniPlayerChrome(fill: chromeFill, reduceTransparency: reduceTransparency || reduceBlur))
+        .overlay(alignment: .bottom) {
+            if PlayerLook.shared.on(.miniProgress) { progressHairline.clipShape(Capsule()) }
+        }
         .contentShape(.rect)
         // Long press: what is coming next. Upstream's mini player answers a long
         // press with the queue, and on a phone the pill has no queue button beside
@@ -159,6 +162,10 @@ struct PlaybackPill: View {
                         return
                     }
                     guard abs(dx) >= 72 else { return }
+                    guard !PartyStore.shared.state.controlsLocked else {
+                        Haptics.play(.tap)
+                        return
+                    }
                     if dx < 0 {
                         guard controller.canPlayNext else { return }
                         Haptics.play(.skipNext)
@@ -543,6 +550,40 @@ struct PlaybackPill: View {
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// Who is listening, and the way in when nobody is. Shown in a party, or when
+    /// the listener put Listen Together on the player.
+    private var partyButton: some View {
+        let party = PartyStore.shared
+        let count = party.inParty ? party.state.members.count : 0
+        return Button {
+            Haptics.play(.tap)
+            // In a party, who is here; there is nothing to create or join then.
+            if party.inParty { appModel.partyMembersPresented = true } else { appModel.listenTogetherPresented = true }
+        } label: {
+            Image(systemName: party.inParty ? "person.2.fill" : "person.2")
+                .scaledFont(size: 16, weight: .semibold)
+                .frame(width: 36, height: 36)
+                .overlay(alignment: .topTrailing) {
+                    if count > 1 {
+                        Text("\(count)")
+                            .scaledFont(size: 9, weight: .bold)
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .background(Color.accentColor, in: Capsule())
+                    }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(PlayerPressStyle(disc: 36, tint: .primary))
+        .foregroundStyle(party.inParty ? Color.accentColor : .primary)
+        .help("Listen Together")
+        .accessibilityLabel(count > 1 ? String(localized: "Listening together · \(count)") : String(localized: "Listen Together"))
+    }
+
+    /// Whether there is a next song, and this device may ask for it.
+    private var canSkip: Bool { controller.canPlayNext && !PartyStore.shared.state.controlsLocked }
+
     /// Track actions open as a native menu anchored to this button. It stays tied
     /// to the mini player instead of becoming a detached player-sized overlay.
     @ViewBuilder
@@ -652,6 +693,20 @@ struct PlaybackPill: View {
         }
         #endif
         return AnyShapeStyle(.ultraThinMaterial)
+    }
+
+    /// How far the song is, along the mini player's foot.
+    private var progressHairline: some View {
+        GeometryReader { geo in
+            let progress = controller.duration > 0
+                ? min(max(controller.positionSecond / controller.duration, 0), 1)
+                : 0
+            Capsule()
+                .fill(.tertiary)
+                .frame(width: geo.size.width * progress, height: 2)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .allowsHitTesting(false)
     }
 
     #if os(iOS)
@@ -789,9 +844,13 @@ struct PlaybackPill: View {
                     .contentShape(Circle())
             }
             .buttonStyle(PlayerPressStyle(disc: inline ? 34 : 40, tint: .primary))
-            .opacity(controller.canPlayNext ? 1 : 0.3)
-            .disabled(!controller.canPlayNext)
+            .opacity(canSkip ? 1 : 0.3)
+            .disabled(!canSkip)
             .accessibilityLabel("Next")
+
+            if !inline, PartyStore.shared.inParty || PlayerLook.shared.place(.listenTogether) == .player {
+                partyButton.frame(width: 40, height: 40)
+            }
         }
         .leftToRightAlways()
         .foregroundStyle(.primary)

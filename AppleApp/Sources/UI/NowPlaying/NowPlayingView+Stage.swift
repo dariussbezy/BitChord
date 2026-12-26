@@ -50,6 +50,8 @@ extension NowPlayingView {
                 alignmentState: controller.lyricsAlignmentState,
                 onRetryAlignment: { controller.retryLyricsAlignment() },
                 onChooseSource: { showLyricsSources = true },
+                translator: controller.lyricsTranslator,
+                showsCredit: PlayerLook.shared.on(.lyricsCredit),
                 onSeek: { controller.seek(to: $0) },
                 loop: controller.lyricLoop,
                 onLoop: { controller.setLyricLoop($0) },
@@ -267,6 +269,14 @@ extension NowPlayingView {
                 try? await Task.sleep(for: .milliseconds(650))
                 if !Task.isCancelled { cardMounted = false }
             }
+            .overlay(alignment: .top) {
+                if !up, PlayerLook.shared.place(.playingFrom) == .player, let caption = controller.originCaption {
+                    PlayingFromCaption(text: caption, style: PlayerLook.shared.style)
+                        .padding(.top, hero ? 22 : 12)
+                        .padding(.horizontal, 40)
+                        .playerChrome()
+                }
+            }
             .padding(.top, hero ? 0 : 12)
             .padding(.bottom, hero ? 0 : 20)
             .overlay(alignment: .bottom) {
@@ -363,6 +373,8 @@ extension NowPlayingView {
                 alignmentState: controller.lyricsAlignmentState,
                 onRetryAlignment: { controller.retryLyricsAlignment() },
                 onChooseSource: { showLyricsSources = true },
+                translator: controller.lyricsTranslator,
+                showsCredit: PlayerLook.shared.on(.lyricsCredit),
                 onSeek: { controller.seek(to: $0) },
                 loop: controller.lyricLoop,
                 onLoop: { controller.setLyricLoop($0) },

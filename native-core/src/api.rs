@@ -317,6 +317,14 @@ pub fn seed_automix_lyric(path: String, sung_seconds: Vec<f64>) {
     crate::analyzer::seed_sung_lines(&path, sung_seconds);
 }
 
+/// What the listener lets Automix do: join two songs wherever they fit best
+/// rather than end to beginning, and play the coming one a little faster to
+/// meet the beat. Counts from the next plan on.
+#[uniffi::export]
+pub fn set_automix_wishes(free_joins: bool, may_speed_up: bool) {
+    crate::analyzer::set_wishes(crate::analyzer::Wishes { free_joins, may_speed_up });
+}
+
 /// Seed an external analysis overlay (e.g. Music Understanding) for `path`.
 /// The next Automix plan for that file merges the overlay onto DSP/ONNX results.
 #[uniffi::export]

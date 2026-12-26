@@ -34,7 +34,7 @@ enum SignerApp: String, CaseIterable, Identifiable {
     /// Has the signer fetch, sign and install a published file.
     func install(_ ipa: URL?) -> URL? {
         guard let scheme, let ipa, ipa.scheme == "https", ipa.host == "github.com",
-              ipa.path.hasPrefix("/bagumamartin/BitChord/releases/download/"),
+              ipa.path.hasPrefix(HomeRepository.path + "/releases/download/"),
               ipa.pathExtension == "ipa", ipa.user == nil, ipa.password == nil else { return nil }
         // Feather takes the address as it is, after the path.
         if self == .feather { return URL(string: "feather://install/" + ipa.absoluteString) }

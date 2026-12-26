@@ -30,7 +30,7 @@ pub use plan::{
     plan_pair_with_phrase_bars,
     seed_analysis_overlay, AnalysisOverlay, TransitionEdges,
 };
-pub(crate) use plan::{cached_analysis_info, cached_beat_at, camelot_code, CachedAnalysisInfo};
+pub(crate) use plan::{cached_analysis_info, cached_beat_at, camelot_code, set_wishes, CachedAnalysisInfo, Wishes};
 pub use sequencer::{rank_candidate_indices, rank_candidates, CandidateScore};
 pub use smoothness::{score_plan, SmoothnessReport};
 

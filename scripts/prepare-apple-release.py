@@ -63,12 +63,12 @@ def prepare(ipa, dmg, ios, mac, output, intel_dmg=None, intel=None):
 
 This release contains {contents}, built from revision {revision}.
 
-- **First iPhone/iPad install:** follow https://bagumamartin.github.io/BitChord/ for signing app setup and installation.
+- **First iPhone/iPad install:** follow https://dariussbezy.github.io/BitChord/ for signing app setup and installation.
 - **iPhone/iPad update:** download `{ipa.name}`, then sign and install it with the same signing app and identity used for the installed BitChord. Keep the existing bundle identity to retain local data.
 - **Mac update:** use Version & Updates in BitChord and open the Mac updater. The signed Sparkle feed must name this exact build and DMG.
 - **First Mac install/manual recovery:** {mac_choice} and move BitChord to Applications, replacing the installed app. Do not uninstall the app or delete its data first.
 
-The latest release page is the permanent entry point: https://github.com/bagumamartin/BitChord/releases/latest
+The latest release page is the permanent entry point: https://github.com/dariussbezy/BitChord/releases/latest
 The in-app build number distinguishes packages that share a marketing version. Downloading an installer does not itself install it.
 
 SHA-256 checksums are listed in SHA256.txt and release.json. Keep these artifacts immutable once published.

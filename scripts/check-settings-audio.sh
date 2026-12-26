@@ -33,6 +33,6 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/bitchord-settings-audio.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 xcrun swiftc -module-cache-path "$scratch/modules" -parse-as-library \
   AppleApp/Sources/UI/Settings/AudioSettingsReadout.swift \
-  AppleApp/Sources/UI/ReleaseIdentity.swift scripts/settings-audio-verify/check.swift -o "$scratch/check"
+  AppleApp/Sources/App/HomeRepository.swift AppleApp/Sources/UI/ReleaseIdentity.swift scripts/settings-audio-verify/check.swift -o "$scratch/check"
 "$scratch/check"
 python3 scripts/release-verify/check.py

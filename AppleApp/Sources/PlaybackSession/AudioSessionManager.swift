@@ -103,6 +103,14 @@ enum AudioSessionManager {
         }
     }
 
+    /// Whether BitChord plays alongside other apps. iOS then shows no player of
+    /// it: not in the Dynamic Island, on the Lock Screen or in Control Center.
+    static var mixes: Bool {
+        let settings = PlatformSettings.shared
+        return settings.getBoolean(key: "session_mixes_with_others", default: false)
+            || Customize.islandHasOnlyLyrics
+    }
+
     private static func activateSynchronously(preferredSampleRate: Double?) throws -> Format? {
 #if os(iOS)
         let session = AVAudioSession.sharedInstance()
@@ -110,9 +118,7 @@ enum AudioSessionManager {
             try readiness.activate {
                 // Playback already supports AirPlay and Bluetooth A2DP without
                 // the category options intended for play-and-record sessions.
-                let mixing = PlatformSettings.shared.getBoolean(
-                    key: "session_mixes_with_others", default: false
-                )
+                let mixing = mixes
                 let options: AVAudioSession.CategoryOptions = mixing ? [.mixWithOthers] : []
                 // Long-form routing rejects mixWithOthers with OSStatus -50.
                 // Use the default routing policy when the user wants mixing;

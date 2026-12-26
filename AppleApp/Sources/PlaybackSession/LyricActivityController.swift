@@ -55,6 +55,8 @@ final class LyricActivityController {
     private var retryAfter = Date.distantPast
     /// Since when nothing plays.
     private var stillSince: Date?
+    /// The song went on again after its words had gone.
+    private var asksAway = false
     /// Asks iOS for the seconds it takes to take a paused song's words away.
     private var leaving = UIBackgroundTaskIdentifier.invalid
     /// The listener swiped the card away: it stays away until the next launch.
@@ -102,6 +104,7 @@ final class LyricActivityController {
         }
         if stillSince != nil {
             stillSince = nil
+            asksAway = activity == nil
             letGo()
         }
         switch activity?.activityState {
@@ -118,6 +121,13 @@ final class LyricActivityController {
                 start(song, player)
             }
             return
+        }
+        if activity == nil, asksAway, reader.timed, player.isPlaying {
+            // iOS may refuse one with the app away. Asked once, and otherwise
+            // when the app is next open.
+            asksAway = false
+            start(song, player)
+            retryAfter = .distantPast
         }
         guard activity != nil else { return }
         follow(song, player)

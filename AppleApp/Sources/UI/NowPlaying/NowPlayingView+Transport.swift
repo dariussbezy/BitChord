@@ -19,6 +19,8 @@ extension NowPlayingView {
             scrubbing: $lyricsScrubbing,
             mixViewOpen: $mixViewOpen,
             showTotalDuration: showTotalDuration,
+            quality: pane == .main && PlayerLook.shared.place(.quality) == .player ? controller.qualityBadge : nil,
+            onQuality: { sheet = .pipeline },
             onRelease: { lyricsControlActivity += 1 }
         )
         // While a blend runs the controls stay shown on the lyrics and queue
@@ -47,12 +49,16 @@ extension NowPlayingView {
     /// which only the Mac shows.
     var playerTransport: some View {
         HStack(spacing: 0) {
+            let classic = PlayerLook.shared.on(.originalKeys)
             Button {
                 Haptics.play(.skipPrevious)
                 skipsBack += 1
                 controller.previous()
             } label: {
-                SkipGlyph(forward: false, size: 30, trigger: skipsBack)
+                Group {
+                    if classic { classicKey(.bchPrevious, size: 53).scaleEffect(y: 0.85) }
+                    else { SkipGlyph(forward: false, size: 30, trigger: skipsBack) }
+                }
                     .playerGlyph()
                     .frame(width: 76, height: 76)
                     .contentShape(Rectangle())
@@ -68,7 +74,13 @@ extension NowPlayingView {
                 Haptics.play(controller.isPlaying ? .pause : .resume)
                 controller.togglePlayPause()
             } label: {
-                PlayPauseGlyph(playing: controller.isPlaying, buffering: controller.isBuffering, size: 46)
+                Group {
+                    if classic, !controller.isBuffering {
+                        classicKey(controller.isPlaying ? .bchTransportPause : .bchTransportPlay, size: 74)
+                    } else {
+                        PlayPauseGlyph(playing: controller.isPlaying, buffering: controller.isBuffering, size: 46)
+                    }
+                }
                     .tint(.white)
                     .playerGlyph()
                     .frame(width: 80, height: 80)
@@ -85,7 +97,10 @@ extension NowPlayingView {
                 skipsForward += 1
                 controller.next()
             } label: {
-                SkipGlyph(forward: true, size: 30, trigger: skipsForward)
+                Group {
+                    if classic { classicKey(.bchNext, size: 53).scaleEffect(y: 0.85) }
+                    else { SkipGlyph(forward: true, size: 30, trigger: skipsForward) }
+                }
                     .playerGlyph()
                     .frame(width: 76, height: 76)
                     .contentShape(Rectangle())
@@ -103,14 +118,9 @@ extension NowPlayingView {
         .animation(.easeOut(duration: 0.2), value: controller.canPlayPrevious)
     }
 
-    /// Opens the lyrics with their lines ready to be picked for a share card;
-    /// nil when there are none.
-    private var startLyricsShare: (() -> Void)? {
-        guard !controller.lyrics.isEmpty else { return nil }
-        return {
-            pane = .lyrics
-            sharePicking = true
-        }
+    /// A key as the original draws it.
+    private func classicKey(_ image: ImageResource, size: CGFloat) -> some View {
+        Image(image).resizable().scaledToFit().frame(width: size, height: size)
     }
 
     @ViewBuilder
@@ -132,11 +142,7 @@ extension NowPlayingView {
                 NowPlayingMorePopover(
                     entry: current,
                     isPresented: $showMorePopover,
-                    showSpeedPitch: $showSpeedPitch,
-                    showLyricsOffset: $showLyricsOffset,
-                    showLyricsSources: $showLyricsSources,
-                    showMixView: $mixViewOpen,
-                    onShareLyrics: startLyricsShare
+                    tool: tool
                 )
             }
         }
@@ -147,11 +153,8 @@ extension NowPlayingView {
             if let current = controller.current {
                 NowPlayingMoreMenuContent(
                     entry: current,
-                    showSpeedPitch: $showSpeedPitch,
-                    showLyricsOffset: $showLyricsOffset,
-                    showLyricsSources: $showLyricsSources,
-                    showMixView: $mixViewOpen,
-                    onShareLyrics: startLyricsShare
+                    tool: tool,
+                    chooseLanguage: { sheet = .language }
                 )
             }
         } label: {

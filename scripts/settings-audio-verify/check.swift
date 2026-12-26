@@ -15,13 +15,13 @@ import Foundation
   precondition(ReleaseIdentity(version: "1.0.3", build: nil).compared(to: .init(version:"1.0.3",build:12)) == .unknownBuild)
   precondition(ReleaseIdentity(version: "1.0.10", build: 1).compared(to: .init(version:"1.0.3",build:12)) == .newer)
   precondition(ReleaseIdentity(version: "nightly", build: nil).compared(to: .init(version:"1.0.3",build:12)) == nil)
-  let good = ReleaseAsset(name: "BitChord-1.0.4-build13-ios-unsigned.ipa", browser_download_url: "https://github.com/bagumamartin/BitChord/releases/download/v1.0.4/app.ipa", size: 10)
+  let good = ReleaseAsset(name: "BitChord-1.0.4-build13-ios-unsigned.ipa", browser_download_url: "https://github.com/dariussbezy/BitChord/releases/download/v1.0.4/app.ipa", size: 10)
   let bad = ReleaseAsset(name: good.name, browser_download_url: "https://example.invalid/app.ipa", size: 10)
   precondition(bad.url == nil)
   precondition(AppReleaseUpdate.legacyAsset(platform: "ios", assets: [good])?.name == good.name)
   precondition(AppReleaseUpdate.legacyAsset(platform: "ios", assets: [good,good]) == nil)
   precondition(AppReleaseUpdate.legacyAsset(platform: "macos", assets: [good]) == nil)
-  let macs = ["arm64", "intel"].map { ReleaseAsset(name: "BitChord-1.0.4-build13-mac-\($0).dmg", browser_download_url: "https://github.com/bagumamartin/BitChord/releases/download/v1.0.4/BitChord-1.0.4-build13-mac-\($0).dmg", size: 1) }
+  let macs = ["arm64", "intel"].map { ReleaseAsset(name: "BitChord-1.0.4-build13-mac-\($0).dmg", browser_download_url: "https://github.com/dariussbezy/BitChord/releases/download/v1.0.4/BitChord-1.0.4-build13-mac-\($0).dmg", size: 1) }
   precondition(AppReleaseUpdate.legacyAsset(platform: "macos", assets: macs)?.name == macs[0].name)
   precondition(AppReleaseUpdate.legacyAsset(platform: "macos-intel", assets: macs)?.name == macs[1].name)
   precondition(AppReleaseUpdate.legacyAsset(platform: "macos-intel", assets: [macs[0]]) == nil)

@@ -1373,7 +1373,9 @@ struct ThinSlider: View {
                         #if os(iOS)
                         // The playhead moves by as much as the finger does,
                         // from wherever it landed, as in Music.
-                        let moved = dragStart / max(maximum, 1) + g.translation.width / max(geo.size.width, 1)
+                        let moved = Customize.on(.dragAnywhere)
+                            ? dragStart / max(maximum, 1) + g.translation.width / max(geo.size.width, 1)
+                            : g.location.x / max(geo.size.width, 1)
                         #else
                         let moved = g.location.x / max(geo.size.width, 1)
                         #endif
@@ -1383,8 +1385,8 @@ struct ThinSlider: View {
                     }
                     .onEnded { g in
                         #if os(iOS)
-                        // A tap is not a seek.
-                        let moved = abs(g.translation.width) > 2
+                        // A tap is not a seek, unless it was asked to be one.
+                        let moved = abs(g.translation.width) > 2 || !Customize.on(.dragAnywhere)
                         #else
                         let moved = true
                         #endif

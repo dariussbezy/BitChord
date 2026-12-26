@@ -109,7 +109,7 @@ final class CastManager {
         guard wasCasting, let controller else { return }
         #if os(iOS)
         // The slider is the phone's again.
-        SystemVolume.shared.refresh()
+        if Customize.movesPhoneVolume { SystemVolume.shared.refresh() } else { setVolume(localVolume, on: controller) }
         #else
         setVolume(localVolume, on: controller)
         #endif

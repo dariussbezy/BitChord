@@ -46,12 +46,21 @@ pub(super) fn align_tempo_octave(outgoing_bpm: f64, incoming_bpm: f64) -> f64 {
 }
 
 /// Rate that brings the incoming tempo onto the outgoing one, or `None` when
-/// the stretch would be audible, or would play the incoming faster than it is.
-/// Octave-aligned first.
+/// the stretch would be audible, or would play the incoming faster than it is
+/// and the listener has not allowed that. Octave-aligned first.
 pub(super) fn transparent_playback_rate(
     outgoing_bpm: f64,
     incoming_bpm: f64,
     max_deviation: f64,
+) -> Option<f64> {
+    rate_within(outgoing_bpm, incoming_bpm, max_deviation, super::wishes().may_speed_up)
+}
+
+pub(super) fn rate_within(
+    outgoing_bpm: f64,
+    incoming_bpm: f64,
+    max_deviation: f64,
+    may_speed_up: bool,
 ) -> Option<f64> {
     if outgoing_bpm <= 0.0 || incoming_bpm <= 0.0 || max_deviation < 0.0 {
         return None;
@@ -60,7 +69,7 @@ pub(super) fn transparent_playback_rate(
     let rate = outgoing_bpm / aligned;
     if (rate - 1.0).abs() < NEGLIGIBLE_STRETCH {
         Some(1.0)
-    } else if rate < 1.0 && 1.0 - rate <= max_deviation {
+    } else if (rate < 1.0 || may_speed_up) && (rate - 1.0).abs() <= max_deviation {
         Some(((rate * 10_000.0).round()) / 10_000.0)
     } else {
         None

@@ -45,7 +45,7 @@ check(free.end(confirmedRenewal: nil) == at(17, 14), "without a renewal the prof
 check(free.end(confirmedRenewal: at(15, 14)) == at(22, 14), "a confirmed refresh counts a week from then")
 check(free.end(confirmedRenewal: at(9, 14)) == at(17, 14), "a refresh from before this install is ignored")
 
-let ipa = URL(string: "https://github.com/bagumamartin/BitChord/releases/download/v1.2.4/BitChord-1.2.4-build1-ios-unsigned.ipa")!
+let ipa = URL(string: "https://github.com/dariussbezy/BitChord/releases/download/v1.2.4/BitChord-1.2.4-build1-ios-unsigned.ipa")!
 for signer in SignerApp.allCases where signer != .other {
     let link = signer.install(ipa)
     if signer == .feather {
@@ -58,7 +58,7 @@ for signer in SignerApp.allCases where signer != .other {
     }
     check(signer.home != nil, "\(signer.rawValue) can be opened on its own")
 }
-let source = "https://bagumamartin.github.io/BitChord/nightly/source.json"
+let source = "https://dariussbezy.github.io/BitChord/nightly/source.json"
 for signer in [SignerApp.esign, .altStore, .sideStore, .feather] {
     check(signer.addSource(source)?.absoluteString.hasSuffix(source) == true, "\(signer.rawValue) is given the channel's source")
 }

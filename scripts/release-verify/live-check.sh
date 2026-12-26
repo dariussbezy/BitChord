@@ -18,7 +18,7 @@ guard let release = checker.latest, let file = release.download, let artifact = 
 print(release.identity.label, file.name, artifact.sha256)
 SWIFT
 xcrun swiftc -F "$fw" -framework BitChordShared -Xlinker -rpath -Xlinker "$fw" \
-    AppleApp/Sources/PlaybackSession/ProxyTransport.swift AppleApp/Sources/UI/ReleaseIdentity.swift \
+    AppleApp/Sources/PlaybackSession/ProxyTransport.swift AppleApp/Sources/App/HomeRepository.swift AppleApp/Sources/UI/ReleaseIdentity.swift \
     "$out/Checker.swift" "$out/main.swift" -o "$out/check"
 "$out/check"
 done

@@ -47,6 +47,21 @@ extension PlaybackController {
         pitchSemitones = clamped
     }
 
+    /// Sing vocal reduction level, 0.0 (off) … 1.0 (full). Applied by the
+    /// native engine as a center-extraction DSP stage on the mixed stream.
+    /// Bypassed entirely in bit-perfect mode.
+    func updateSingLevel(_ level: Float) {
+        let clamped = level.isFinite ? min(max(level, 0), 1) : 0
+        singLevel = clamped
+        applySingToEngine()
+    }
+
+    /// Karaoke turns the voice down itself; Sing on top of it would take the
+    /// middle of the drums and bass with it. The level is kept for after.
+    func applySingToEngine() {
+        try? engine.setSingLevel(level: karaokeEnabled ? 0 : singLevel)
+    }
+
     func updateSkipSilence(enabled: Bool) {
         try? engine.setSkipSilence(enabled: enabled)
     }

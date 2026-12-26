@@ -7,9 +7,13 @@ import UIKit
 /// The lyrics in the kind of Live Activity iOS draws for a download: the sung
 /// line as its title, the coming one under it, and the song as the progress.
 ///
-/// A trial, off until asked for. It is how Brave shows its downloads, and it may
-/// stay open where an app's own activity closes at a touch; Apple does not say.
-/// What it looks like is up to iOS, and so is when it ends.
+/// Off until asked for. It is how Brave shows its downloads, and it stays open
+/// where an app's own activity closes at a touch. What it looks like is up to
+/// iOS, and so is when it ends. It has one row for each of the two, so a longer
+/// line comes in pieces as it is sung.
+///
+/// It is always said to have gone well: iOS leaves a failed task standing with a
+/// warning sign, over whatever comes after it.
 ///
 /// Its one documented control is Stop, which iOS tells apart from its own ending
 /// of the task by nothing. The song is paused for it when somebody can have
@@ -28,12 +32,19 @@ final class LyricProgressTask {
     private var asked: Date?
     private var retryAfter = Date.distantPast
     private var stillSince: Date?
+    /// The song went on again with the app away, where iOS may refuse a new task:
+    /// it is asked for once, and otherwise when the app is next open.
+    private var asksAway = false
     /// Paused from the activity itself, which then waits to be resumed from.
     private var pausedThere = false
     private var shown: (title: String, subtitle: String)?
     private var second: Int64 = -1
     /// Why there is nothing to see, for the menu to say.
     private(set) var problem: String?
+
+    /// The row iOS gives the title in the Dynamic Island, and its type.
+    private static let room = 178.0
+    private static let font = UIFont.systemFont(ofSize: 17, weight: .semibold)
 
     /// How long it outlives the song: paused in the app, and paused from it.
     private static let pauseSeconds = 5.0, pausedThereSeconds = 60.0
@@ -72,14 +83,14 @@ final class LyricProgressTask {
         guard #available(iOS 26.0, *), !registered, let identifier else { return }
         registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
             MainActor.assumeIsolated {
-                guard let task = task as? BGContinuedProcessingTask else { return task.setTaskCompleted(success: false) }
+                guard let task = task as? BGContinuedProcessingTask else { return task.setTaskCompleted(success: true) }
                 shared.began(task)
             }
         }
     }
 
     @available(iOS 26.0, *)
-    private func ask(title: String, subtitle: String) {
+    private func ask(title: String, subtitle: String, away: Bool) {
         guard Self.registered, let identifier = Self.identifier else {
             refused(String(localized: "This copy was signed under another name, so iOS does not allow it"))
             return
@@ -90,7 +101,11 @@ final class LyricProgressTask {
             try BGTaskScheduler.shared.submit(request)
             asked = Date()
         } catch {
-            refused(error.localizedDescription)
+            if away {
+                PlaybackDebugLog.shared.record("lyric task refused with the app away: \(error.localizedDescription)")
+            } else {
+                refused(error.localizedDescription)
+            }
         }
     }
 
@@ -104,7 +119,7 @@ final class LyricProgressTask {
     @available(iOS 26.0, *)
     private func began(_ task: BGContinuedProcessingTask) {
         asked = nil
-        guard on, let player, let song = player.current else { return task.setTaskCompleted(success: true) }
+        guard on, let player, let song = player.current else { return Self.complete(task) }
         self.task = task
         problem = nil
         shown = nil
@@ -127,11 +142,20 @@ final class LyricProgressTask {
         update(task, song, player)
     }
 
+    /// Done, down to its last step: one that ends short of it has failed, to iOS.
+    @available(iOS 26.0, *)
+    private static func complete(_ task: BGContinuedProcessingTask) {
+        if task.progress.totalUnitCount < 1 { task.progress.totalUnitCount = 1 }
+        task.progress.completedUnitCount = task.progress.totalUnitCount
+        task.setTaskCompleted(success: true)
+    }
+
     /// Stop was pressed, or iOS wants the task to end.
+    @available(iOS 26.0, *)
     private func stopped() {
         let byHand = UIApplication.shared.applicationState != .active && UIApplication.shared.isProtectedDataAvailable
         PlaybackDebugLog.shared.record("lyric task stopped\(byHand ? ", the song with it" : "")")
-        task?.setTaskCompleted(success: false)
+        if let task = task as? BGContinuedProcessingTask { Self.complete(task) }
         forget()
         if byHand, let player, player.isPlaying { player.togglePlayPause() }
     }
@@ -147,7 +171,7 @@ final class LyricProgressTask {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         asked = nil
-        task?.setTaskCompleted(success: true)
+        if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask { Self.complete(task) }
         forget()
     }
 
@@ -174,19 +198,22 @@ final class LyricProgressTask {
             if task != nil || asked != nil, Date().timeIntervalSince(since) > stays { finish() }
             return
         }
-        stillSince = nil
+        if stillSince != nil {
+            stillSince = nil
+            asksAway = task == nil
+        }
         if player.isPlaying { pausedThere = false }
         reader.read(player.lyrics)
         guard let task = task as? BGContinuedProcessingTask else {
             if let asked, Date().timeIntervalSince(asked) > 15 {
                 finish()
-                refused(String(localized: "iOS did not start it"))
+                if UIApplication.shared.applicationState == .active { refused(String(localized: "iOS did not start it")) }
             }
-            // It may only be asked for while the app is open.
-            guard asked == nil, reader.timed, player.isPlaying, Date() >= retryAfter,
-                  UIApplication.shared.applicationState == .active else { return }
+            let open = UIApplication.shared.applicationState == .active
+            guard asked == nil, reader.timed, player.isPlaying, open ? Date() >= retryAfter : asksAway else { return }
+            asksAway = false
             let words = self.words(song, player)
-            ask(title: words.title, subtitle: words.subtitle)
+            ask(title: words.title, subtitle: words.subtitle, away: !open)
             return
         }
         // Resumed in the app: its own button says so again.
@@ -197,7 +224,9 @@ final class LyricProgressTask {
     /// The song's name and artist stand in where there are no words.
     private func words(_ song: QueueEntry, _ player: PlaybackController) -> (title: String, subtitle: String) {
         guard reader.timed else { return (song.title, song.artist) }
-        let sung = reader.sung(by: player)
+        let sung = reader.sungInPieces(by: player, room: Self.room) { text in
+            Double((text as NSString).size(withAttributes: [.font: Self.font]).width)
+        }
         return (sung.line ?? "♪", sung.next ?? song.title)
     }
 

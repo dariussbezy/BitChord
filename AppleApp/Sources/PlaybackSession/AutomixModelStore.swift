@@ -52,13 +52,16 @@ final class AutomixModelStore {
         case beat
         case beatCoreML
         case vocals
+        case stems
         /// Fits lyric words to the singing. Offered in Lyrics settings.
         case lyrics
 
         var id: String { rawValue }
 
         /// The models the launch offer, the models sheet and automatic updates
-        /// cover.
+        /// cover. Karaoke's stems graph is deliberately not among them: it is
+        /// downloaded only when Karaoke is switched on, so adding it here
+        /// would change what the other models do.
         ///
         /// Intel Macs have no Neural Engine, so the graph compiled for it is not
         /// offered there; the standard beat graph finds the same beats.
@@ -70,9 +73,9 @@ final class AutomixModelStore {
             #endif
         }
 
-        /// Every model, including the lyrics one. Used where the
+        /// Every model, including the on-demand stems graph. Used where the
         /// store reconciles or accounts for what is on disk.
-        static var everyCase: [ModelID] { [.beat, .beatCoreML, .vocals, .lyrics] }
+        static var everyCase: [ModelID] { [.beat, .beatCoreML, .vocals, .stems, .lyrics] }
     }
 
     /// One pinned graph: where it comes from, how big it is, and what it must hash to.
@@ -142,6 +145,20 @@ final class AutomixModelStore {
             sha256: "7eba6bebce0cc2e2d3b5c0e490a8074e66ce27f64170c6802b245740dcaf21ef",
             // The owner's release asset; the tag is the pin, not a branch.
             url: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-umxhq-vocals-v1/vocals_umxhq_int8.onnx")!
+        )
+
+        // SCNet (MIT, github.com/starrytong/SCNet) as exported by
+        // demixr/scnet-executorch v0.1.2, dynamic int8. Splits a ~7.8 s segment
+        // into drums, bass, other and vocals for Karaoke. Downloaded only when
+        // Karaoke is switched on, and removable like the other graphs.
+        static let stems = ModelSpec(
+            id: .stems,
+            fileName: "model_stems_scnet_q8.onnx",
+            displayName: String(localized: "Karaoke Stems"),
+            detail: String(localized: "Splits a song into vocals, drums, bass and other."),
+            byteCount: 26_844_182,
+            sha256: "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5",
+            url: URL(string: "https://github.com/kushagrasinghx/BitChord/releases/download/v1.11.1/model_stems_scnet_q8.onnx")!
         )
 
         // Meta's Omnilingual ASR CTC 300M v2 (Apache-2.0), exported by
@@ -246,7 +263,7 @@ final class AutomixModelStore {
     ) {
         self.directory = directory ?? Self.defaultDirectory
         self.specs = Dictionary(
-            (specs ?? [ModelSpec.beat, .beatCoreML, .vocals, .lyrics]).map { ($0.id, $0) },
+            (specs ?? [ModelSpec.beat, .beatCoreML, .vocals, .stems, .lyrics]).map { ($0.id, $0) },
             uniquingKeysWith: { _, last in last }
         )
         self.compileCoreML = compileCoreML
@@ -292,6 +309,7 @@ final class AutomixModelStore {
         case .beat: return .beat
         case .beatCoreML: return .beatCoreML
         case .vocals: return .vocals
+        case .stems: return .stems
         case .lyrics: return .lyrics
         }
     }
@@ -980,14 +998,12 @@ final class AutomixModelStore {
     /// touch it. The old download, its resume file, its fallback and its record
     /// are removed once, freeing the space.
     static let legacyVocalsFileName = "vocals_umxhq.onnx"
-    /// Models nothing uses any more: the old vocals one, and Karaoke's stems.
-    private static let retiredFileNames = [legacyVocalsFileName, "model_stems_scnet_q8.onnx"]
 
     @discardableResult
     private func removeLegacyVocals() -> Bool {
         var changed = false
-        for file in Self.retiredFileNames { for suffix in ["", ".part", ".prev"] {
-            let name = file + suffix
+        for suffix in ["", ".part", ".prev"] {
+            let name = Self.legacyVocalsFileName + suffix
             let url = directory.appendingPathComponent(name, isDirectory: false)
             if FileManager.default.fileExists(atPath: url.path) {
                 try? FileManager.default.removeItem(at: url)
@@ -997,7 +1013,7 @@ final class AutomixModelStore {
                 records[name] = nil
                 changed = true
             }
-        } }
+        }
         if changed { saveRecords() }
         return changed
     }

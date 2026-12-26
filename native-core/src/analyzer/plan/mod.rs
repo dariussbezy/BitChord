@@ -30,6 +30,8 @@ pub(crate) fn camelot_code(key: &str) -> Option<String> {
     Some(format!("{}{}", number, if minor { "A" } else { "B" }))
 }
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::audio_analysis;
 use super::beat;
 use super::resample;
@@ -330,7 +332,7 @@ pub fn plan_pair_with_phrase_bars(
     let (mut out, mut inc) = (with_lyric(outgoing_path, out), with_lyric(incoming_path, inc));
     let mut plan = ordinary(&out, &inc);
     // An album's songs follow each other as they were put together.
-    if !album_sequential {
+    if !album_sequential && wishes().free_joins {
         let mut found = seam::compare(&out, &inc, &plan, heard_until());
         // Voices decide most of it, and most of a record was only guessed at:
         // they are listened for where it matters, and the pair compared again.
@@ -363,6 +365,29 @@ pub fn plan_pair_with_phrase_bars(
     record_transition_edges(&out, &inc, &plan);
     log_plan(&out, &inc, &plan, tier_label);
     plan
+}
+
+/// What the listener lets a mix do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Wishes {
+    /// Leave and enter the songs wherever they fit best, instead of at the end
+    /// of one and the beginning of the other.
+    pub free_joins: bool,
+    /// Play the incoming a little faster to meet the outgoing's beat.
+    pub may_speed_up: bool,
+}
+
+static FREE_JOINS: AtomicBool = AtomicBool::new(true);
+static MAY_SPEED_UP: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn wishes() -> Wishes {
+    Wishes { free_joins: FREE_JOINS.load(Ordering::Relaxed), may_speed_up: MAY_SPEED_UP.load(Ordering::Relaxed) }
+}
+
+/// Counts from the next plan on.
+pub(crate) fn set_wishes(wishes: Wishes) {
+    FREE_JOINS.store(wishes.free_joins, Ordering::Relaxed);
+    MAY_SPEED_UP.store(wishes.may_speed_up, Ordering::Relaxed);
 }
 
 /// How many times the voices around a pair's joins are listened to.

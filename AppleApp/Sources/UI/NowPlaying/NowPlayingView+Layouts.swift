@@ -362,8 +362,10 @@ extension NowPlayingView {
         // toggle — no shared capsule, no cramped spacing. Each one toggles:
         // tapping the highlighted pane returns to the main player, so the
         // switcher can always reach the neither-selected state.
-        HStack(spacing: 18) {
+        let tools = paneTools
+        return HStack(spacing: 18) {
             lyricsActionGlyph
+            if !tools.isEmpty { PlayerToolBar(tools: tools, style: PlayerLook.shared.style) }
             queueActionGlyph
         }
     }

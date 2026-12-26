@@ -222,6 +222,10 @@ struct PlaybackCommands: Commands {
             Button("Subscriptions") { appModel.requestedTab = .librarySubscriptions }
             Button("On Device") { appModel.requestedTab = .libraryOnDevice }
             Button("WebDAV") { appModel.requestedTab = .libraryWebDav }
+
+            Divider()
+
+            Button("Listen Together") { appModel.listenTogetherPresented = true }
         }
 
         // File ▸ Import. The toolbar copies of these live in the Playlists page's
