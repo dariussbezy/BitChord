@@ -73,7 +73,7 @@ final class SungLineReader {
     func sungInPieces(by player: PlaybackController, room: Double, measure: (String) -> Double) -> Lines {
         guard timeline != nil else { return Lines() }
         let ms = clock(player), row = number(at: ms)
-        let coming = { [self] () -> String? in
+        func coming() -> String? {
             lines.indices.first { $0 > row && !lines[$0].isGap }.flatMap { pieces(of: $0, room: room, measure: measure)?.pieces.first?.text }
         }
         guard let line = pieces(of: row, room: room, measure: measure) else { return Lines(line: nil, next: coming()) }
