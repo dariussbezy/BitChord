@@ -1,5 +1,8 @@
 import Darwin
 import Foundation
+#if os(iOS)
+import MetricKit
+#endif
 import Observation
 #if os(iOS)
 import UIKit
@@ -74,8 +77,16 @@ final class EnergyMeter {
         var gpu: Double
         var joules: Double
         var place: Place
-        /// Songs were being analyzed, or a lyric's words timed by ear.
-        var analyzing: Bool
+        /// Seconds the lyric model ran, and those of a song's analysis, which
+        /// the system does outside the app and counts to nobody.
+        var words: Double
+        var songs: Double
+        var analyzing: Bool { words + songs > 0.05 }
+        /// The battery's level, when the system said.
+        var level: Double?
+        /// The words were in the Dynamic Island.
+        var island: Bool
+        var playing: Bool
         var heat: ProcessInfo.ThermalState
         /// What the whole phone sent and received, in megabytes.
         var wifi: Double
@@ -98,6 +109,8 @@ final class EnergyMeter {
         guard loop == nil else { return }
         #if os(iOS)
         UIDevice.current.isBatteryMonitoringEnabled = true
+        // The system begins to keep count for the app when this is first asked for.
+        _ = MXMetricManager.shared
         #endif
         loop = Task { [weak self] in
             while !Task.isCancelled {
@@ -113,7 +126,6 @@ final class EnergyMeter {
 
     private func sample() async {
         let reading = await Task.detached(priority: .utility) { Reading.take() }.value
-        let songs = await MusicAnalysisQueue.shared.pendingCount
         noteBattery()
         defer { self.last = reading }
         // A gap means the app was asleep, not that it was idle.
@@ -127,16 +139,27 @@ final class EnergyMeter {
         // Threads that ended in between left their time only in the total.
         let missing = cpu - workers.values.reduce(0, +)
         if missing > 0 { workers[.other, default: 0] += missing }
-        samples.append(Sample(
+        let playing = AppServices.shared.controller.isPlaying
+        let wifi = Double(reading.wifi &- last.wifi) / 1_000_000
+        let cellular = Double(reading.cellular &- last.cellular) / 1_000_000
+        let sample = Sample(
             date: Date(), seconds: seconds, cpu: cpu, workers: workers,
-            gpu: max(0, reading.gpu - last.gpu), joules: max(0, reading.joules - last.joules),
-            place: place, analyzing: songs > 0 || AppServices.shared.controller.lyricsAligning,
-            heat: ProcessInfo.processInfo.thermalState,
-            wifi: Double(reading.wifi &- last.wifi) / 1_000_000,
-            cellular: Double(reading.cellular &- last.cellular) / 1_000_000,
+            gpu: max(0, reading.gpu - last.gpu), joules: max(0, reading.joules - last.joules), place: place,
+            words: max(0, reading.words - last.words), songs: max(0, reading.songs - last.songs),
+            level: battery.last?.level, island: island, playing: playing,
+            heat: ProcessInfo.processInfo.thermalState, wifi: wifi, cellular: cellular,
             brightness: brightness, charging: charging
-        ))
+        )
+        samples.append(sample)
         if samples.count > Self.kept { samples.removeFirst(samples.count - Self.kept) }
+    }
+
+    private var island: Bool {
+        #if os(iOS)
+        LyricProgressTask.shared.shows || LyricActivityController.shared.shows
+        #else
+        false
+        #endif
     }
 
     private var place: Place {
@@ -222,6 +245,36 @@ final class EnergyMeter {
         return (first.level - latest.level) * 100 / hours
     }
 
+    /// How much the battery fell over the samples that match, and in how long.
+    /// Its level comes in steps, so it takes a while to say anything.
+    private func drain(where matches: (Sample) -> Bool) -> String {
+        var fell = 0.0, seconds = 0.0
+        for (before, now) in zip(samples, samples.dropFirst()) where matches(now) {
+            seconds += now.seconds
+            if let a = before.level, let b = now.level, b < a { fell += a - b }
+        }
+        return String(format: "-%.0f%% in %.0f min", fell * 100, seconds / 60)
+    }
+
+    /// What the system itself counted for the app over the last days, the GPU
+    /// included. It hands it over once a day.
+    private static var systemCount: [String] {
+        #if os(iOS)
+        MXMetricManager.shared.pastPayloads.suffix(3).map { day in
+            func minutes(_ value: Measurement<UnitDuration>?) -> String {
+                value.map { String(format: "%.0f min", $0.converted(to: .minutes).value) } ?? "-"
+            }
+            let time = day.applicationTimeMetrics
+            return "system, \(day.timeStampBegin.formatted(date: .abbreviated, time: .shortened)): "
+                + "gpu \(minutes(day.gpuMetrics?.cumulativeGPUTime)), cpu \(minutes(day.cpuMetrics?.cumulativeCPUTime)), "
+                + "open \(minutes(time?.cumulativeForegroundTime)), away \(minutes(time?.cumulativeBackgroundTime)), "
+                + "away with sound \(minutes(time?.cumulativeBackgroundAudioTime))"
+        }
+        #else
+        []
+        #endif
+    }
+
     static func name(_ heat: ProcessInfo.ThermalState) -> String {
         switch heat {
         case .nominal: String(localized: "Normal")
@@ -254,14 +307,26 @@ final class EnergyMeter {
         out.append("while analyzing songs: \(percent(load { $0.analyzing }))")
         out.append("not analyzing: \(percent(load { !$0.analyzing }))")
         out.append("")
-        out.append("time,seconds,cpu%,gpu%,place,analyzing,heat,wifi MB,cellular MB,brightness%,charging")
+        for (title, matches) in [
+            ("playing, screen off or another app", { $0.playing && $0.place == .background }),
+            ("playing, app open", { $0.playing && $0.place != .background }),
+            ("words in the island", { $0.island }),
+        ] as [(String, (Sample) -> Bool)] {
+            out.append("\(title): \(percent(load(where: matches))) cpu, battery \(drain(where: matches))")
+        }
+        let words = samples.reduce(0) { $0 + $1.words }, songs = samples.reduce(0) { $0 + $1.songs }
+        out.append(String(format: "models ran: words %.0f s, songs %.0f s", words, songs))
+        out.append(contentsOf: Self.systemCount)
+        out.append("")
+        out.append("time,seconds,cpu%,battery%,place,words s,songs s,island,playing,heat,wifi MB,cellular MB,brightness%,charging")
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss"
         for sample in samples {
             out.append([
                 clock.string(from: sample.date), String(format: "%.0f", sample.seconds),
-                percent(sample.cpu / sample.seconds), percent(sample.gpu / sample.seconds),
-                "\(sample.place)", "\(sample.analyzing)", "\(sample.heat.rawValue)",
+                percent(sample.cpu / sample.seconds), percent(sample.level),
+                "\(sample.place)", String(format: "%.1f", sample.words), String(format: "%.1f", sample.songs),
+                sample.island ? "yes" : "-", sample.playing ? "yes" : "-", "\(sample.heat.rawValue)",
                 String(format: "%.1f", sample.wifi), String(format: "%.1f", sample.cellular),
                 percent(sample.brightness), "\(sample.charging)",
             ].joined(separator: ","))
@@ -286,6 +351,8 @@ private struct Reading: Sendable {
     var wifi: UInt32 = 0
     var cellular: UInt32 = 0
     var threads: [UInt64: Thread] = [:]
+    var words = ModelWork.lyricSeconds
+    var songs = ModelWork.songSeconds
 
     static func take() -> Reading {
         var reading = Reading(

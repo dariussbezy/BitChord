@@ -211,7 +211,7 @@ struct SongActionButtons: View {
 }
 
 #if os(macOS)
-/// macOS popover counterpart to `NowPlayingMoreMenuContent`. AppKit's `NSMenu`
+/// macOS popover counterpart to `PlayerMenu`. AppKit's `NSMenu`
 /// strips `ControlGroup` and `systemImage` icons on borderless menus, so macOS
 /// presents a compact SwiftUI popover with the same top Like / Dislike / Share
 /// symbol bar and crisp SF Symbol icons on every row.
@@ -557,185 +557,6 @@ private struct PopoverMenuRow: View {
 }
 #endif
 
-/// The Now Playing `...` floating menu's content: a compact popover with a
-/// horizontal `ControlGroup` of the three thumb-actions on top, then a titled
-/// group each for the song, its lyrics, its sound and the rest. Presented inside
-/// a SwiftUI `Menu`, which gives the native floating menu card on both iOS and
-/// macOS — no sheet, no scroll-offset bugs.
-///
-/// Every row is there because the listener left it there (Settings › Customize).
-struct NowPlayingMoreMenuContent: View {
-    let entry: QueueEntry
-    /// The player's features, ready to be shown.
-    let tool: (PlayerFeature) -> PlayerTool?
-    let chooseLanguage: () -> Void
-
-    @Environment(PlaybackController.self) private var controller
-    @Environment(AuthController.self) private var auth
-    @Environment(AppModel.self) private var appModel
-    @Environment(ToastCenter.self) private var toast
-
-    private func shown(_ feature: PlayerFeature) -> Bool { PlayerLook.shared.place(feature) == .menu }
-
-    var body: some View {
-        let _ = LikeStore.shared.epoch
-        if shown(.rating) { ratings }
-        if shown(.changeQuality), entry.id == controller.current?.id {
-            Section {
-                if controller.canUpgradeQuality {
-                    Button("Upgrade Quality", systemImage: "sparkles") { controller.upgradeQuality() }
-                }
-                if controller.canRevertToOriginal {
-                    Button("Revert to Original", systemImage: "arrow.uturn.backward") { controller.revertToOriginal() }
-                }
-            }
-        }
-        Section { songRows }
-        ForEach([PlayerFeature.Group.lyrics, .sound, .more]) { group in
-            let tools = PlayerFeature.inGroup(group).filter(shown).compactMap(tool)
-            if !tools.isEmpty {
-                Section(group.title) {
-                    ForEach(tools) { tool in
-                        PlayerToolRow(tool: tool)
-                        if tool.id == PlayerFeature.translate.rawValue, tool.on == true {
-                            Button("Choose Language…", systemImage: "character.bubble") {
-                                DispatchQueue.main.async { chooseLanguage() }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Like, Dislike and Share as a horizontal icon strip. Inside a Menu,
-    /// ControlGroup renders as the native 3-column top bar and keeps the menu
-    /// compact. Signed-out listeners get Share as a plain row.
-    @ViewBuilder private var ratings: some View {
-        if auth.signedIn, let vid = entry.videoId {
-            let liked = LibraryActions.cachedLike(vid) == "LIKE"
-            let disliked = LibraryActions.cachedLike(vid) == "DISLIKE"
-            ControlGroup {
-                Button {
-                    Task { await SongRatingActions.toggleLike(videoId: vid, controller: controller, toast: toast) }
-                } label: {
-                    Image(systemName: liked ? "star.fill" : "star")
-                }
-                .accessibilityLabel(liked ? String(localized: "Remove Like") : String(localized: "Like"))
-
-                Button {
-                    Task { await SongRatingActions.toggleDislike(videoId: vid, controller: controller, toast: toast) }
-                } label: {
-                    Image(systemName: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                }
-                .accessibilityLabel(disliked ? String(localized: "Undo Dislike") : String(localized: "Dislike"))
-
-                ShareLink(item: shareURL) {
-                    Image(systemName: "square.and.arrow.up")
-                }
-                .accessibilityLabel("Share")
-            }
-        } else {
-            ShareLink(item: shareURL) {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
-        }
-    }
-
-    @ViewBuilder private var songRows: some View {
-        if shown(.playNext) {
-            Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                controller.playNext(entry)
-                toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
-            }
-        }
-        if shown(.addToQueue) {
-            Button("Add to Queue", systemImage: "text.badge.plus") {
-                controller.addToQueue(entry)
-                toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
-            }
-        }
-        row(.radio)
-        row(.addToPlaylist)
-        if shown(.download), !entry.isLocal { downloadRow }
-        if shown(.removeFromCache), let vid = entry.videoId, StreamFileCache.shared.path(for: vid) != nil {
-            Button("Remove from Cache", systemImage: "trash", role: .destructive) {
-                Task { await StreamFileCache.shared.remove(vid) }
-                toast.show(String(localized: "Removed from cache"))
-            }
-        }
-        if shown(.openAlbum), let albumId = entry.albumId {
-            Button("Open Album", systemImage: "square.stack") {
-                appModel.openFromMenu(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
-            }
-        }
-        if shown(.openArtist) { OpenArtistAction(artist: entry.artist, artistId: entry.artistId) }
-        row(.songInfo)
-        row(.trackLog)
-    }
-
-    @ViewBuilder private func row(_ feature: PlayerFeature) -> some View {
-        if shown(feature), let found = tool(feature) { PlayerToolRow(tool: found) }
-    }
-
-    private var shareURL: URL {
-        if let vid = entry.videoId {
-            return URL(string: "https://music.youtube.com/watch?v=\(vid)")!
-        }
-        return URL(string: "https://music.youtube.com")!
-    }
-
-    /// The same state-aware download row `SongActionButtons` uses: Cancel while
-    /// queued/running, Retry on failure, Delete when saved, Download otherwise.
-    @ViewBuilder
-    private var downloadRow: some View {
-        let store = DownloadStore.shared
-        let asset = store.asset(for: entry)
-        let activeJob = store.jobs.first { job in
-            job.entry.source == entry.source && job.entry.id == entry.id
-                && (job.status == .queued || job.status == .running)
-        }
-        let failedJob = store.jobs.first { job in
-            job.entry.source == entry.source && job.entry.id == entry.id && job.status == .failed
-        }
-        if let activeJob {
-            Button("Cancel Download", systemImage: "xmark.circle") {
-                store.cancel(activeJob.id)
-                toast.show(String(localized: "Cancelled \(entry.title)"))
-            }
-        } else if let failedJob {
-            Button("Retry Download", systemImage: "arrow.clockwise") {
-                switch store.download(entry) {
-                case .started:
-                    toast.show(String(localized: "Retrying \(entry.title)"))
-                case .blockedByWifiOnly:
-                    toast.show(String(localized: "Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data."), kind: .failure)
-                case .alreadyExists:
-                    toast.show(String(localized: "\(entry.title) is already downloading or downloaded"), kind: .info)
-                case .ignoredLocalTrack:
-                    break
-                }
-            }
-        } else if let asset {
-            Button("Delete Download", systemImage: "trash", role: .destructive) {
-                let title = entry.title
-                toast.requestConfirmation(ConfirmationRequest(
-                    title: String(localized: "Delete the download?"),
-                    message: String(localized: "“\(title)” will be removed from this device. It will download again when played."),
-                    confirm: String(localized: "Delete Download")
-                ) {
-                    DownloadStore.shared.delete(asset.path)
-                    toast.show(String(localized: "Deleted \(title)"))
-                })
-            }
-        } else {
-            Button("Download", systemImage: "arrow.down.circle") {
-                SongRatingActions.startDownload(entry, toast: toast)
-            }
-        }
-    }
-}
-
 /// Whose lyrics the playing song has, and the way to choose another source.
 struct LyricsSourceButton: View {
     /// Shows the sources. Called once the menu is out of the way.
@@ -761,7 +582,7 @@ struct IslandLyricsPicker: View {
     @Environment(ToastCenter.self) private var toast
     @AppStorage("lyrics_live_activity") private var animated = false
     @AppStorage("lyrics_island_progress") private var progress = false
-    @AppStorage(Customize.islandAloneKey) private var alone = false
+    @AppStorage(Customize.islandAloneKey) private var alone = true
 
     enum Style: CaseIterable, Identifiable {
         case off, animated, progress

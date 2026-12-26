@@ -68,6 +68,18 @@ final class NowPlayingController {
     /// the main thread for most of a second on a skip.
     private var info: [String: Any]?
     private var publishWaiting = false
+    /// Nothing is handed to the system while this is on; what it would have been
+    /// is kept, and handed over when it goes off.
+    var hidden = false {
+        didSet {
+            guard hidden != oldValue else { return }
+            if hidden {
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            } else if let info {
+                publish(info)
+            }
+        }
+    }
     /// URL that `artwork` was built from — not the in-flight request.
     private var artworkURL: String?
     private var lastRequestedURL: String?
@@ -427,7 +439,7 @@ final class NowPlayingController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self else { return }
             self.publishWaiting = false
-            guard var info = self.info else { return }
+            guard !self.hidden, var info = self.info else { return }
             // The system counts on from the moment it is handed this.
             if let position = self.heardPosition { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position }
             let center = MPNowPlayingInfoCenter.default()

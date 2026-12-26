@@ -7,7 +7,7 @@ import Foundation
 /// `scripts/build-install-site.py` and in `AppleApp/project.yml` (`SUFeedURL`).
 enum HomeRepository {
     static let owner = "dariussbezy"
-    static let name = "BitChord"
+    static let name = "BitChord-Enhanced"
 
     static let path = "/\(owner)/\(name)"
     static let page = "https://github.com\(path)"

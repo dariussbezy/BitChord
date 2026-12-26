@@ -149,7 +149,8 @@ extension NowPlayingView {
                         artworkStage(
                             side: hero ? geo.size.width : full,
                             collapsed: false,
-                            hero: hero
+                            hero: hero,
+                            covered: hero ? max(0, geo.size.width - geo.size.height) : 0
                         )
                         .transition(docking(side: hero ? geo.size.width : full, stage: geo.size, hero: hero))
                     }
@@ -212,7 +213,8 @@ extension NowPlayingView {
     /// to a [VideoCard] in the picture's own shape; the collapsed header always
     /// keeps the still sleeve, so opening a pane puts the picture away.
     @ViewBuilder
-    func artworkStage(side: CGFloat, collapsed: Bool, hero: Bool = false, controlsEnabled: Bool = true) -> some View {
+    /// `covered`: how much of the cover's foot lies under the deck.
+    func artworkStage(side: CGFloat, collapsed: Bool, hero: Bool = false, covered: CGFloat = 0, controlsEnabled: Bool = true) -> some View {
         if collapsed {
             Button {
                 Haptics.play(.tap)
@@ -281,7 +283,7 @@ extension NowPlayingView {
             .padding(.bottom, hero ? 0 : 20)
             .overlay(alignment: .bottom) {
                 BestPartPill()
-                    .padding(.bottom, hero ? 16 : 28)
+                    .padding(.bottom, (hero ? 16 : 28) + covered)
                     .playerChrome()
             }
             .overlay {

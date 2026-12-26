@@ -60,6 +60,9 @@ final class ArtworkDock {
             root.layoutIfNeeded()
             guard let player = self.marker(.player), player.isDescendant(of: root) else { return self.land() }
             if let better = player.picture { cover.picture.image = better }
+            // The full-bleed cover melts into the backdrop on its way up, or it
+            // would stand there whole until the resting one took over.
+            if player.radius == 0 { cover.veil(open: false) }
             self.fly(cover, to: player.convert(player.bounds, to: root), radius: player.radius, opening: true)
         }
     }
@@ -71,6 +74,7 @@ final class ArtworkDock {
         let start = player.convert(player.bounds, to: window)
         let end = pill.convert(pill.bounds, to: window)
         let cover = place(image, at: start, radius: player.radius, in: window)
+        if player.radius == 0 { cover.veil(open: true) }
         inFlight = true
         fly(cover, to: end, radius: pill.radius, opening: false)
     }
@@ -144,6 +148,31 @@ final class ArtworkDock {
             return layer
         }()
 
+        /// The same dissolve for a flight. A mask made of views, because their
+        /// frames and their opacity go along with the flight's own animation.
+        private var veil: (mask: UIView, ends: Ends, whole: UIView)?
+
+        private final class Ends: UIView {
+            override class var layerClass: AnyClass { CAGradientLayer.self }
+        }
+
+        /// Hangs it, dissolved already or not at all.
+        func veil(open: Bool) {
+            let ends = Ends(), whole = UIView(), mask = UIView()
+            if let layer = ends.layer as? CAGradientLayer {
+                let solid = UIColor.black.cgColor, clear = UIColor.clear.cgColor
+                layer.locations = [0, 0.1, 0.58, 1]
+                layer.colors = [clear, solid, solid, clear]
+            }
+            whole.backgroundColor = .black
+            whole.alpha = open ? 0 : 1
+            for view in [mask, ends, whole] { view.frame = picture.bounds }
+            mask.addSubview(ends)
+            mask.addSubview(whole)
+            picture.mask = mask
+            veil = (mask, ends, whole)
+        }
+
         init(_ image: UIImage, at frame: CGRect, radius: CGFloat, in window: UIWindow) {
             super.init(frame: CGRect(x: frame.midX, y: 0, width: 0, height: window.bounds.height))
             isUserInteractionEnabled = false
@@ -162,6 +191,10 @@ final class ArtworkDock {
         func settle(at frame: CGRect, radius: CGFloat) {
             picture.frame = CGRect(x: -frame.width / 2, y: frame.minY, width: frame.width, height: frame.height)
             picture.layer.cornerRadius = radius
+            if let veil {
+                for view in [veil.mask, veil.ends, veil.whole] { view.frame = picture.bounds }
+                veil.whole.alpha = radius == 0 ? 0 : 1
+            }
             guard let melt else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)

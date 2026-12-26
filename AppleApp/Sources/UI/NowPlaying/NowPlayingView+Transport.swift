@@ -21,7 +21,7 @@ extension NowPlayingView {
             showTotalDuration: showTotalDuration,
             quality: pane == .main && PlayerLook.shared.place(.quality) == .player ? controller.qualityBadge : nil,
             onQuality: { sheet = .pipeline },
-            onRelease: { lyricsControlActivity += 1 }
+            onRelease: { controlsRest.touch() }
         )
         // While a blend runs the controls stay shown on the lyrics and queue
         // panes, as upstream keeps the deck through a mix: the lyrics
@@ -31,7 +31,7 @@ extension NowPlayingView {
             guard controller.smartMixInProgress else { return }
             queueControlsOpen = true
             while controller.smartMixInProgress && !Task.isCancelled {
-                lyricsControlActivity += 1
+                controlsRest.touch()
                 queueControlsOpen = true
                 do {
                     try await Task.sleep(for: .seconds(2))
@@ -149,27 +149,9 @@ extension NowPlayingView {
         .help("More")
         .accessibilityLabel("More")
         #else
-        Menu {
-            if let current = controller.current {
-                NowPlayingMoreMenuContent(
-                    entry: current,
-                    tool: tool,
-                    chooseLanguage: { sheet = .language }
-                )
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .scaledFont(size: 15, weight: .semibold)
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .artworkGlass(in: Circle(), interactive: true)
-                .contentShape(Circle())
-        }
-        // .fixed keeps the menu's top-to-bottom order even when it opens
-        // upward from the lower half of the screen; the default .priority
-        // flips the entire menu upside-down in that case.
-        .menuOrder(.fixed)
-        .help("More")
+        // Read apart from the player, and handed over as it is: the menu itself
+        // follows nothing, so nothing sends it back to its top.
+        ReadsAlone { PlayerMoreMenuButton(menu: playerMenu, edition: OpenMenu.shared.edition).equatable() }
         #endif
     }
 

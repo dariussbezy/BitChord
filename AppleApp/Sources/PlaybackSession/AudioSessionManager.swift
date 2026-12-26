@@ -106,10 +106,47 @@ enum AudioSessionManager {
     /// Whether BitChord plays alongside other apps. iOS then shows no player of
     /// it: not in the Dynamic Island, on the Lock Screen or in Control Center.
     static var mixes: Bool {
-        let settings = PlatformSettings.shared
-        return settings.getBoolean(key: "session_mixes_with_others", default: false)
-            || Customize.islandHasOnlyLyrics
+        #if os(iOS)
+        if IslandRoom.cleared { return true }
+        #endif
+        return PlatformSettings.shared.getBoolean(key: "session_mixes_with_others", default: false)
     }
+
+    #if os(iOS)
+    /// When this app last changed how it shares the audio. The system reports it
+    /// as a change of route, and nothing about the output has changed.
+    private static let sharingChange = SharingChange()
+    static var sharingJustChanged: Bool { sharingChange.recent }
+    private final class SharingChange: @unchecked Sendable {
+        private let lock = NSLock()
+        private var at = -Double.infinity
+        func note() { lock.withLock { at = ProcessInfo.processInfo.systemUptime } }
+        var recent: Bool { lock.withLock { ProcessInfo.processInfo.systemUptime - at < 1.5 } }
+    }
+
+    /// Begins or stops playing alongside other apps, with the song running. False
+    /// when iOS does not allow it now, and everything is as it was.
+    static func changeMixing() async -> Bool {
+        await withCheckedContinuation { done in
+            sessionQueue.async {
+                let session = AVAudioSession.sharedInstance()
+                let wanted: AVAudioSession.CategoryOptions = mixes ? [.mixWithOthers] : []
+                guard session.category == .playback, session.categoryOptions != wanted else { return done.resume(returning: true) }
+                let before = session.categoryOptions
+                sharingChange.note()
+                do {
+                    try session.setCategory(.playback, mode: .default, policy: .default, options: wanted)
+                    record("sharing changed")
+                    done.resume(returning: true)
+                } catch {
+                    record("sharing not changed: \(error)")
+                    try? session.setCategory(.playback, mode: .default, policy: .default, options: before)
+                    done.resume(returning: false)
+                }
+            }
+        }
+    }
+    #endif
 
     private static func activateSynchronously(preferredSampleRate: Double?) throws -> Format? {
 #if os(iOS)
@@ -123,8 +160,14 @@ enum AudioSessionManager {
                 // Long-form routing rejects mixWithOthers with OSStatus -50.
                 // Use the default routing policy when the user wants mixing;
                 // playback still supports AirPlay and Bluetooth with that policy.
-                let policy: AVAudioSession.RouteSharingPolicy = mixing ? .default : .longFormAudio
+                // It stays the same while the island may be cleared for lyrics:
+                // that has to happen without a change of route.
+                let policy: AVAudioSession.RouteSharingPolicy = mixing || Customize.islandHasOnlyLyrics ? .default : .longFormAudio
                 if session.category != .playback || session.mode != .default || session.categoryOptions != options || session.routeSharingPolicy != policy {
+                    // Nothing but who else may play: no change of the output.
+                    if session.category == .playback, session.mode == .default, session.routeSharingPolicy == policy {
+                        sharingChange.note()
+                    }
                     try session.setCategory(.playback, mode: .default, policy: policy, options: options)
                 }
                 let outputKind = session.currentRoute.outputs.first?.portType.rawValue ?? ""
@@ -273,6 +316,8 @@ enum AudioSessionManager {
                     onBluetoothDeviceAvailable?()
                 }
                 handler()
+            case .categoryChange where sharingChange.recent:
+                break
             case .routeConfigurationChange, .categoryChange, .override:
                 NSLog("[BitChord] audio route changed (reason %d)", raw)
                 handler()

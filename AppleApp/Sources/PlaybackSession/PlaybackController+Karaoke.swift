@@ -21,10 +21,6 @@ extension PlaybackController {
                 karaokeExplanation = String(localized: "Karaoke needs more memory than this device has.")
                 return
             }
-            guard !KaraokeDevice.shared.unsupported else {
-                karaokeExplanation = String(localized: "Karaoke needs a faster device.")
-                return
-            }
             karaokeEnabled = true
             karaokeExplanation = nil
             let store = AutomixModelStore.shared
@@ -131,8 +127,7 @@ extension PlaybackController {
                         // set last: turning Karaoke off clears it.
                         self.setKaraokeEnabled(false)
                         #if os(iOS)
-                        store.remove(.stems)
-                        self.karaokeExplanation = String(localized: "Karaoke needs a faster device, so it was turned off. Sing vocal reduction is still available.")
+                        self.karaokeExplanation = String(localized: "The phone was too hot or too busy to keep up with the song, so Karaoke was turned off. Try again once it has cooled down.")
                         #else
                         self.karaokeExplanation = String(localized: "This Mac was too busy to keep up, so Karaoke was turned off. Try again when less is running.")
                         #endif

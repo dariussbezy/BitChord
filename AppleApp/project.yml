@@ -119,7 +119,7 @@ targets:
         BitChordRevision: "$(BITCHORD_BUILD_REVISION)"
         BitChordUpdateChannel: "$(BITCHORD_UPDATE_CHANNEL)"
         LSApplicationCategoryType: public.app-category.music
-        SUFeedURL: https://raw.githubusercontent.com/dariussbezy/BitChord/main/appcast.xml
+        SUFeedURL: https://raw.githubusercontent.com/dariussbezy/BitChord-Enhanced/main/appcast.xml
         SUPublicEDKey: ZoHTuKtTzesqdu6L5WyVZRkdP3v9gHJExOoM9nBEvjU=
         SUEnableAutomaticChecks: true
         SUAutomaticallyUpdate: false
@@ -156,6 +156,7 @@ targets:
           # The lyrics as a task iOS shows the progress of (LyricProgressTask).
           # iOS wants the app's own name in front of it.
           - $(PRODUCT_BUNDLE_IDENTIFIER).lyrics
+          - $(PRODUCT_BUNDLE_IDENTIFIER).lyrics.*
         # So a sideloaded copy can tell which signing app is on the device.
         LSApplicationQueriesSchemes: [esignreborn, esign, altstore, sidestore, feather]
         UISupportedInterfaceOrientations:

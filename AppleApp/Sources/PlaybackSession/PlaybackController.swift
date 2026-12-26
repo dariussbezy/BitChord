@@ -362,6 +362,12 @@ final class PlaybackController {
         audioPolicyChanged()
     }
 
+    /// The system is told of no song, while the lyrics have the island.
+    var nowPlayingHidden: Bool {
+        get { nowPlaying.hidden }
+        set { nowPlaying.hidden = newValue }
+    }
+
     /// Something `AudioSessionManager.mixes` depends on is different.
     func audioPolicyChanged() {
         let mixes = AudioSessionManager.mixes
@@ -763,6 +769,8 @@ final class PlaybackController {
         Customize.applyAutomixWishes()
         engine.registerCallback(callback: EngineCallbacks(controller: self))
         startAnalysisGovernor()
+        // From the beginning, so that it knows of every coming and going.
+        _ = AppInFront.shared
         EnergyMeter.shared.start()
         ConnectManager.shared.attach(controller: self)
         CastManager.shared.attach(controller: self)
@@ -1002,6 +1010,7 @@ final class PlaybackController {
                 LyricActivityController.shared.tick(self)
                 LyricProgressTask.shared.tick(self)
                 LyricsWindow.shared.tick(self)
+                IslandRoom.shared.tick(self)
                 #endif
                 #if os(macOS)
                 // Runs before the casting guard so DAC volume also leaves when
@@ -1077,12 +1086,20 @@ final class PlaybackController {
     /// deactivates its audio session. Reassert playback activation on return
     /// only when actively playing; do not hijack audio when paused or idle.
     func reactivateAudioSessionAfterForeground(reason: String = "foreground") {
+        #if os(iOS)
+        if UIApplication.shared.applicationState != .background { IslandRoom.shared.opened(self) }
+        #endif
         guard started, state == .playing else { return }
         let selection = playGeneration
         let intent = resumeGeneration
         Task.detached(priority: .userInitiated) { [weak self] in
             do {
-                _ = try await AudioSessionManager.activate()
+                // Coming back from another app, the first attempt can be too
+                // early, and the song is still playing then.
+                do { _ = try await AudioSessionManager.activate() } catch {
+                    try await Task.sleep(for: .seconds(0.7))
+                    _ = try await AudioSessionManager.activate()
+                }
                 await MainActor.run { [weak self] in
                     guard let self, self.state == .playing,
                           self.playGeneration == selection, self.resumeGeneration == intent else { return }
@@ -1154,7 +1171,7 @@ final class PlaybackController {
     ///    is already running, so this second pass runs after the session is up
     ///    even if CoreAudio's own rebuild beat us to it.
     private var routeRecoveryGeneration: UInt64 = 0
-    private func outputRouteChanged() {
+    func outputRouteChanged() {
         let route = AudioRouteState.shared
         let returnedFromBluetooth = route.previousKind.lowercased().contains("bluetooth") && route.carriesLossless
         routeRecoveryGeneration &+= 1

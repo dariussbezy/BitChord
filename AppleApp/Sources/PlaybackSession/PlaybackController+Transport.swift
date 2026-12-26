@@ -14,6 +14,9 @@ import AppKit
 extension PlaybackController {
     func audioInterruptionBegan() {
         guard !CastManager.shared.isCasting, isPlaying || isBuffering else { return }
+        #if os(iOS)
+        if IslandRoom.shared.tookBack(self) { return }
+        #endif
         pausePlayback(releaseAudioSession: true, cause: .interruption)
         wasInterrupted = true
     }

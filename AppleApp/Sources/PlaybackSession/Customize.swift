@@ -171,7 +171,7 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
     var standard: FeaturePlace {
         switch self {
         case .karaoke, .translate, .romanize, .musicVideo, .listenTogether, .audioOutput, .playOn, .airPlay,
-             .mixWithOthers, .quality, .playingFrom, .audioPipeline, .automix, .bestPart, .trackLog: .off
+             .mixWithOthers, .quality, .playingFrom, .audioPipeline, .automix, .bestPart, .trackLog, .shareLyrics: .off
         default: .menu
         }
     }
@@ -253,12 +253,11 @@ enum Customize {
     static var movesPhoneVolume: Bool { on(.phoneVolume) }
 
     /// The listener wants the lyrics to have the Dynamic Island to themselves,
-    /// and has them there. iOS leaves an app's player out of the island only
-    /// while the app plays alongside others.
+    /// and has them there. `IslandRoom` says when.
     static var islandHasOnlyLyrics: Bool {
         #if os(iOS)
         let settings = UserDefaults.standard
-        return settings.bool(forKey: islandAloneKey)
+        return (settings.object(forKey: islandAloneKey) as? Bool ?? true)
             && (settings.bool(forKey: "lyrics_live_activity") || settings.bool(forKey: "lyrics_island_progress"))
         #else
         false
@@ -280,7 +279,18 @@ final class PlayerLook {
     private var switches: [PlayerSwitch: Bool] = [:]
     private(set) var style: PlayerButtonStyle = .glass
 
-    private init() { read() }
+    private init() {
+        read()
+        // Choosing Clean used to leave Share Lyrics in the menu.
+        let moved = "customize_clean_without_share"
+        guard !UserDefaults.standard.bool(forKey: moved) else { return }
+        UserDefaults.standard.set(true, forKey: moved)
+        let others = PlayerFeature.allCases.filter { $0 != .shareLyrics }
+        if place(.shareLyrics) == .menu, others.allSatisfy({ place($0) == $0.standard }) {
+            places[.shareLyrics] = .off
+            UserDefaults.standard.set(FeaturePlace.off.rawValue, forKey: Customize.key(.shareLyrics))
+        }
+    }
 
     private func read() {
         places = Dictionary(uniqueKeysWithValues: PlayerFeature.allCases.map { ($0, Customize.place($0)) })

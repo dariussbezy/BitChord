@@ -8,13 +8,9 @@ import Foundation
 /// before its user downloads a model it cannot use: iOS devices need at least
 /// 5.5 GB of physical memory (Android's 7 GB threshold is its own), and Macs
 /// are not memory-gated. Any other device is timed on the first few windows
-/// the engine prepares ([record]): one that prepares song faster than
-/// [minSpeed] times real time passes; a slower one is told Karaoke needs a
-/// faster device and its model is deleted. The verdict is kept per app build
-/// and model name, since either may run the model faster.
-///
-/// Every Mac this app runs on is fast enough when idle, so a slow reading
-/// there means it was busy: Karaoke turns off, but may be tried again.
+/// the engine prepares ([record]). One slower than the song says nothing about
+/// the device: it was hot, or busy. Karaoke then turns off and may be tried
+/// again, with its model still there.
 @MainActor
 final class KaraokeDevice {
     enum Verdict: Int {
@@ -25,17 +21,14 @@ final class KaraokeDevice {
 
     static let shared = KaraokeDevice()
 
-    /// How much faster than playback Karaoke has to prepare song on its
-    /// first, cool windows. Minutes of it heat a device up, and it has to stay
-    /// above 1x through that, so these have to manage nearly twice
-    /// playback.
-    static let minSpeed = 1.8
+    /// How much faster than playback Karaoke has to prepare song to be any use.
+    static let minSpeed = 1.1
 
     private(set) var verdict: Verdict = .unknown
     private(set) var mayRun = false
 
-    /// Karaoke is out of reach here: too little memory, or timed too slow.
-    var unsupported: Bool { !mayRun || verdict == .tooSlow }
+    /// Karaoke is out of reach here.
+    var unsupported: Bool { !mayRun }
 
     private let defaults = UserDefaults.standard
     private static let keyVerdict = "karaoke_device_verdict"
@@ -56,6 +49,8 @@ final class KaraokeDevice {
         if (defaults.string(forKey: Self.keyBuild) ?? "") == Self.appBuild,
            (defaults.string(forKey: Self.keyModel) ?? "") == AutomixModelStore.ModelSpec.stems.fileName {
             verdict = Verdict(rawValue: defaults.integer(forKey: Self.keyVerdict)) ?? .unknown
+            // Said by an earlier version for good.
+            if verdict == .tooSlow { verdict = .unknown }
         } else {
             verdict = .unknown
         }
@@ -66,10 +61,8 @@ final class KaraokeDevice {
     @discardableResult
     func record(speed: Double) -> Verdict {
         if verdict != .unknown { return verdict }
-        #if os(macOS)
         if speed < Self.minSpeed { return .tooSlow }
-        #endif
-        verdict = speed >= Self.minSpeed ? .capable : .tooSlow
+        verdict = .capable
         defaults.set(verdict.rawValue, forKey: Self.keyVerdict)
         defaults.set(Self.appBuild, forKey: Self.keyBuild)
         defaults.set(AutomixModelStore.ModelSpec.stems.fileName, forKey: Self.keyModel)

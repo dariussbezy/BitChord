@@ -94,7 +94,7 @@ impl StemSeparator {
             self.model.run(
                 vec![(input_id, tensor.into())],
                 self.model.output_ids(),
-                Some(crate::analyzer::models::run_options()),
+                Some(crate::analyzer::models::live_run_options()),
             )
         })
         .ok()?;

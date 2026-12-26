@@ -75,6 +75,9 @@ final class LyricActivityController {
     /// Off until the listener asks for it.
     var on: Bool { PlatformSettings.shared.getBoolean(key: Self.settingKey, default: false) }
 
+    /// The words are in the island.
+    var shows: Bool { activity != nil && sent?.playing != false }
+
     /// From the player's menu. It shows with the next tick.
     func set(_ on: Bool) {
         PlatformSettings.shared.putBoolean(key: Self.settingKey, value: on)

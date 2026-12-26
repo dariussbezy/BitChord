@@ -113,6 +113,19 @@ mod qos {
     #[cfg(not(target_vendor = "apple"))]
     pub fn settle_current_thread() {}
 
+    /// Puts the calling thread in the user-initiated class: work somebody waits
+    /// on, below the interface and the mixer.
+    #[cfg(target_vendor = "apple")]
+    pub fn hurry_current_thread() {
+        // SAFETY: as above.
+        unsafe {
+            libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+        }
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    pub fn hurry_current_thread() {}
+
     /// Nothing to raise: only Apple platforms express a scheduling class here,
     /// and on the others the equivalent is the platform's own audio policy.
     #[cfg(not(target_vendor = "apple"))]

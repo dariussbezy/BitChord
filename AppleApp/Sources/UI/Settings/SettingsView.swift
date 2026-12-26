@@ -55,7 +55,7 @@ struct SettingsView: View {
     @AppStorage("player_lyric_line") var playerLyricLine = true
     @AppStorage("lyrics_live_activity") var lyricsLiveActivity = false
     @AppStorage("lyrics_island_progress") var lyricsIslandProgress = false
-    @AppStorage(Customize.islandAloneKey) var lyricsIslandAlone = false
+    @AppStorage(Customize.islandAloneKey) var lyricsIslandAlone = true
     @AppStorage("show_music_videos") var showMusicVideos = false
     @State var videoOverCellular = PlatformSettings.shared.getBoolean(key: "video_over_cellular", default: false)
     @State var syncedLyrics = PlatformSettings.shared.getBoolean(key: "synced_lyrics", default: true)
@@ -421,14 +421,19 @@ struct SettingsView: View {
         case .sources:
             SourcesView().settingsPage()
         default:
-            Form {
-                ForEach(groups(for: section)) { group in
-                    Section {
-                        ForEach(group.rows) { $0.content }
-                    } header: {
-                        if let header = group.header { Text(header) }
-                    } footer: {
-                        if let footer = group.footer { Text(footer) }
+            // In a view of its own, which then follows what the rows are made
+            // from. Read out here, in the closure that makes the page, a change
+            // was not seen until something else drew the page again.
+            ReadsAlone {
+                Form {
+                    ForEach(groups(for: section)) { group in
+                        Section {
+                            ForEach(group.rows) { $0.content }
+                        } header: {
+                            if let header = group.header { Text(header) }
+                        } footer: {
+                            if let footer = group.footer { Text(footer) }
+                        }
                     }
                 }
             }
@@ -476,6 +481,7 @@ struct SettingsView: View {
                             ForEach(sections) { section in
                                 Button { openSection = section } label: { listRow(section) }
                                     .buttonStyle(.plain)
+                                    .listRowBackground(section == .customize ? EnhancedBackdrop() : nil)
                             }
                         }
                     }
@@ -511,6 +517,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
+            } else if section == .customize {
+                CustomizeEntry()
             } else {
                 Image(systemName: section.systemImage)
                     .scaledFont(size: 18, weight: .medium)

@@ -149,7 +149,7 @@ extension NowPlayingView {
 
     func revealLyricsControls() {
         lyricsControlsOpen = true
-        lyricsControlActivity += 1
+        controlsRest.touch()
     }
 
     func hideLyricsControls() {

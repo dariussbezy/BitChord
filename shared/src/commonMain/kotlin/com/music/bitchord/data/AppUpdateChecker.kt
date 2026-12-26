@@ -45,7 +45,7 @@ object AppUpdateChecker {
     )
 
     private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/dariussbezy/BitChord/releases/latest"
+        "https://api.github.com/repos/dariussbezy/BitChord-Enhanced/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
 

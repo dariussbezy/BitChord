@@ -171,6 +171,22 @@ fn rest_after<T>(rest: bool, run: impl FnOnce() -> T) -> T {
     output
 }
 
+/// For Karaoke, which has to stay ahead of the song being heard: threads of its
+/// own, which may use the performance cores. On the pools below, kept to the
+/// efficiency cores for work nobody waits on, a fast phone was told it was too
+/// slow.
+pub(crate) fn live_run_options() -> rten::RunOptions {
+    static ONE: OnceLock<Arc<rten::ThreadPool>> = OnceLock::new();
+    static TWO: OnceLock<Arc<rten::ThreadPool>> = OnceLock::new();
+    let (slot, threads) = if is_paced() { (&ONE, 1) } else { (&TWO, 2) };
+    let pool = slot.get_or_init(|| {
+        let pool = rten::ThreadPool::with_num_threads(threads);
+        pool.run(|| { rayon::broadcast(|_| crate::qos::hurry_current_thread()); });
+        Arc::new(pool)
+    });
+    rten::RunOptions::default().with_thread_pool(Some(pool.clone()))
+}
+
 pub(crate) fn run_options() -> rten::RunOptions {
     static ONE: OnceLock<Arc<rten::ThreadPool>> = OnceLock::new();
     static TWO: OnceLock<Arc<rten::ThreadPool>> = OnceLock::new();

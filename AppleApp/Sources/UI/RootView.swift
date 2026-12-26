@@ -154,6 +154,7 @@ struct RootView: View {
             PartyMembersSheet()
                 .environment(PartyStore.shared)
         }
+        .modifier(EnhancedWelcome(ready: onboardingDone && !onboardingPresented && whatsNew.entries.isEmpty))
         // The first-run model offer. Its own sheet at the root, because it is the
         // one question the app asks before it has been used at all and it must not
         // be attached to a screen the listener might never open.

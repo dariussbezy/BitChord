@@ -7,6 +7,11 @@ extension SettingsView {
     func buildCustomizeRows(_ rows: inout SettingsRows) {
         let look = PlayerLook.shared
 
+        rows.group()
+        rows.row("Preview", "customize", "enhanced", "player", "menu") {
+            PlayerPreview()
+        }
+
         rows.group("Start From", footer: "Sets everything on this page at once.")
         for preset in PlayerLook.Preset.allCases {
             rows.row(preset.title, "preset", "reset", "default", "stock", "original", "declutter") {

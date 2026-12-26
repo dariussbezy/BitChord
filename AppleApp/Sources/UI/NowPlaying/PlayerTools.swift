@@ -76,16 +76,39 @@ struct PlayerToolBar: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            row
-            ScrollView(.horizontal) { row }
+            glassRow
+            ScrollView(.horizontal) { glassRow }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                // Buttons with nothing around them fade out at the ends.
+                .mask {
+                    HStack(spacing: 0) {
+                        edge(leading: true)
+                        Color.black
+                        edge(leading: false)
+                    }
+                }
         }
         .frame(maxWidth: Self.width(of: tools.count, style: style))
         .frame(height: Self.height)
         .modifier(BarShell(style: style))
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.82), value: tools.map(\.id))
         .accessibilityElement(children: .contain)
+    }
+
+    private func edge(leading: Bool) -> some View {
+        let fades = style == .bubbles || style == .minimal
+        return LinearGradient(
+            colors: [.black.opacity(fades ? 0 : 1), .black],
+            startPoint: leading ? .leading : .trailing, endPoint: leading ? .trailing : .leading
+        )
+        .frame(width: 14)
+    }
+
+    /// The bubbles' glass is drawn by the group around them. It belongs inside
+    /// what scrolls: around it, they were drawn past its ends.
+    @ViewBuilder private var glassRow: some View {
+        if style == .bubbles { ChromeGlassGroup { row } } else { row }
     }
 
     private var row: some View {
@@ -108,8 +131,7 @@ struct PlayerToolBar: View {
         func body(content: Content) -> some View {
             switch style {
             case .glass: content.clipShape(Capsule()).artworkGlass(in: Capsule())
-            case .bubbles: ChromeGlassGroup { content }
-            case .minimal: content
+            case .bubbles, .minimal: content
             case .original: content.background(.white.opacity(0.12)).clipShape(Capsule())
             }
         }
@@ -241,34 +263,6 @@ private struct BusyRing: View {
                 guard !still else { return }
                 withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turned = true }
             }
-    }
-}
-
-/// A tool as a row of the three-dot menu: a check for what can be on.
-struct PlayerToolRow: View {
-    let tool: PlayerTool
-
-    var body: some View {
-        Group {
-            if let choices = tool.choices {
-                Menu { choices } label: { label }
-            } else if let on = tool.on {
-                // Whatever it opens comes up once the menu is gone.
-                Toggle(isOn: Binding(get: { on }, set: { _ in DispatchQueue.main.async { tool.act() } })) { label }
-            } else {
-                Button { DispatchQueue.main.async { tool.act() } } label: { label }
-            }
-        }
-        .disabled(!tool.enabled)
-    }
-
-    private var label: some View {
-        Label(tool.label, systemImage: symbol)
-    }
-
-    private var symbol: String {
-        if case .symbol(let name) = tool.icon { return name }
-        return PlayerFeature.automix.symbol
     }
 }
 

@@ -11,7 +11,7 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 tag="$1"; notes="$2"; folder="$3"
 [[ -f "$notes" ]] || fail "no release notes at $notes"
 version="${tag#nightly-}"; version="${version#v}"
-base="https://github.com/${GITHUB_REPOSITORY:-dariussbezy/BitChord}/releases/download/$tag"
+base="https://github.com/${GITHUB_REPOSITORY:-dariussbezy/BitChord-Enhanced}/releases/download/$tag"
 
 link() {
   local files=("$folder"/BitChord-"$version"-build*-"$1")
@@ -20,7 +20,7 @@ link() {
   printf '[%s](%s/%s)' "$name" "$base" "$name"
 }
 arm="$(link mac-arm64.dmg)"; intel="$(link mac-intel.dmg)"; ios="$(link ios-unsigned.ipa)"
-page=https://dariussbezy.github.io/BitChord/
+page=https://dariussbezy.github.io/BitChord-Enhanced/
 [[ "$tag" != nightly-* ]] || page+=nightly/
 
 guide="## Which file do I need?

@@ -315,6 +315,7 @@ impl KaraokeHub {
     /// The single inference thread: works the followed tracks' windows,
     /// current first, and lets the model go when stopped.
     fn inference_main(&'static self) {
+        crate::qos::hurry_current_thread();
         let mut generation = self.generation.load(Ordering::Relaxed);
         loop {
             if self.stop_requested.load(Ordering::Relaxed) {

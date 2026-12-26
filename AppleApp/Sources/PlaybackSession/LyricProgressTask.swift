@@ -12,13 +12,15 @@ import UIKit
 /// iOS, and so is when it ends. It has one row for each of the two, so a longer
 /// line comes in pieces as it is sung.
 ///
-/// It is always said to have gone well: iOS leaves a failed task standing with a
-/// warning sign, over whatever comes after it.
+/// iOS leaves a failed task standing with a warning sign, and an app has no way
+/// to take it down. It calls one failed when its progress stands still for about
+/// half a minute, so this one always moves, whatever the song does; and when it
+/// ends the task by itself, it is told at once that all went well.
 ///
 /// Its one documented control is Stop, which iOS tells apart from its own ending
-/// of the task by nothing. The song is paused for it when somebody can have
-/// pressed it, on an unlocked phone. The progress is offered as one that can be
-/// paused and resumed as well, for the day iOS has buttons for that.
+/// of the task by nothing, and that happens on any warm phone. So neither
+/// touches the song. The progress is offered as one that can be paused and
+/// resumed, for the day iOS has buttons for that.
 @MainActor
 final class LyricProgressTask {
     static let shared = LyricProgressTask()
@@ -38,7 +40,10 @@ final class LyricProgressTask {
     /// Paused from the activity itself, which then waits to be resumed from.
     private var pausedThere = false
     private var shown: (title: String, subtitle: String)?
-    private var second: Int64 = -1
+    /// What the progress counts for the song playing: it only ever goes up, from
+    /// one song to the next as well.
+    private var stretch: (song: String, from: Int64, span: Int64)?
+    private var movedAt = Date.distantPast
     /// Why there is nothing to see, for the menu to say.
     private(set) var problem: String?
 
@@ -47,7 +52,12 @@ final class LyricProgressTask {
     private static let font = UIFont.systemFont(ofSize: 17, weight: .semibold)
 
     /// How long it outlives the song: paused in the app, and paused from it.
-    private static let pauseSeconds = 5.0, pausedThereSeconds = 60.0
+    private static let pauseSeconds = 5.0, pausedThereSeconds = 20.0
+    /// How often the progress moves.
+    private static let step = 3.0
+
+    /// The words are in the island.
+    var shows: Bool { task != nil }
 
     /// One of the two at a time: the app's own activity goes first.
     var on: Bool {
@@ -77,11 +87,20 @@ final class LyricProgressTask {
         return declared.first { $0 == app + ".lyrics" }
     }()
     private static var registered = false
+    /// The name the last one was asked for under. Each has its own: iOS keeps the
+    /// row of one that ended for as long as it likes, and one asked for under the
+    /// same name meanwhile is taken for it.
+    private var name: String?
 
     /// From the app's init, once.
     static func register() {
         guard #available(iOS 26.0, *), !registered, let identifier else { return }
-        registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
+        registered = register(identifier)
+    }
+
+    @available(iOS 26.0, *)
+    private static func register(_ name: String) -> Bool {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: name, using: .main) { task in
             MainActor.assumeIsolated {
                 guard let task = task as? BGContinuedProcessingTask else { return task.setTaskCompleted(success: true) }
                 shared.began(task)
@@ -95,7 +114,10 @@ final class LyricProgressTask {
             refused(String(localized: "This copy was signed under another name, so iOS does not allow it"))
             return
         }
-        let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: title, subtitle: subtitle)
+        let own = identifier + "." + String(UUID().uuidString.prefix(8))
+        let name = Self.register(own) ? own : identifier
+        self.name = name
+        let request = BGContinuedProcessingTaskRequest(identifier: name, title: title, subtitle: subtitle)
         request.strategy = .fail
         do {
             try BGTaskScheduler.shared.submit(request)
@@ -123,12 +145,17 @@ final class LyricProgressTask {
         self.task = task
         problem = nil
         shown = nil
-        second = -1
+        stretch = nil
+        movedAt = .distantPast
         PlaybackDebugLog.shared.record("lyric task began")
         task.expirationHandler = { [weak self, weak task] in
+            // Before this returns: a task still open by then has failed, to iOS.
+            guard let task else { return }
+            Self.complete(task)
+            let ended = ObjectIdentifier(task)
             Task { @MainActor in
                 // Not one that has been followed by another since.
-                guard let self, let task, self.task === task else { return }
+                guard let self, let now = self.task, ObjectIdentifier(now) == ended else { return }
                 self.stopped()
             }
         }
@@ -144,20 +171,19 @@ final class LyricProgressTask {
 
     /// Done, down to its last step: one that ends short of it has failed, to iOS.
     @available(iOS 26.0, *)
-    private static func complete(_ task: BGContinuedProcessingTask) {
+    nonisolated private static func complete(_ task: BGContinuedProcessingTask) {
         if task.progress.totalUnitCount < 1 { task.progress.totalUnitCount = 1 }
         task.progress.completedUnitCount = task.progress.totalUnitCount
         task.setTaskCompleted(success: true)
     }
 
-    /// Stop was pressed, or iOS wants the task to end.
-    @available(iOS 26.0, *)
+    /// Stop was pressed, or iOS wanted the task to end. The song plays on.
     private func stopped() {
-        let byHand = UIApplication.shared.applicationState != .active && UIApplication.shared.isProtectedDataAvailable
-        PlaybackDebugLog.shared.record("lyric task stopped\(byHand ? ", the song with it" : "")")
-        if let task = task as? BGContinuedProcessingTask { Self.complete(task) }
+        PlaybackDebugLog.shared.record("lyric task ended by iOS or its Stop button")
         forget()
-        if byHand, let player, player.isPlaying { player.togglePlayPause() }
+        // Not back at once beside the row of the one that ended.
+        retryAfter = Date().addingTimeInterval(120)
+        asksAway = false
     }
 
     private func pressed(pause: Bool) {
@@ -167,8 +193,8 @@ final class LyricProgressTask {
     }
 
     private func finish() {
-        if #available(iOS 26.0, *), asked != nil, let identifier = Self.identifier {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        if #available(iOS 26.0, *), asked != nil, let name {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: name)
         }
         asked = nil
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask { Self.complete(task) }
@@ -237,12 +263,25 @@ final class LyricProgressTask {
             shown = words
             task.updateTitle(words.title, subtitle: words.subtitle)
         }
-        // Never quite done: a finished progress is a finished task.
-        let length = max(2, Int64(player.duration)), at = min(length - 1, max(0, Int64(player.livePosition(at: Date()))))
-        guard at != second else { return }
-        second = at
-        if task.progress.totalUnitCount != length { task.progress.totalUnitCount = length }
-        task.progress.completedUnitCount = at
+        let now = Date()
+        guard stretch?.song != song.id || now.timeIntervalSince(movedAt) >= Self.step else { return }
+        movedAt = now
+        let progress = task.progress
+        if stretch?.song != song.id {
+            // A song after another begins a little way in: the count may not go
+            // back, and this keeps most of the ring for the song.
+            let from = progress.completedUnitCount
+            let span = from < Int64.max / 100 ? max(60_000, from * 6) : 60_000
+            stretch = (song.id, from, span)
+            progress.totalUnitCount = from + span
+        }
+        guard let stretch else { return }
+        let part = player.duration > 0 ? min(1, max(0, player.livePosition(at: now) / player.duration)) : 0
+        // Never quite done, and never standing still: a stream that waits for the
+        // network, a song gone back in, or one without an end moves a hair.
+        let at = max(progress.completedUnitCount + 1, stretch.from + Int64(Double(stretch.span) * 0.98 * part))
+        if at >= progress.totalUnitCount { progress.totalUnitCount = at + stretch.span / 50 }
+        progress.completedUnitCount = at
     }
 }
 #endif

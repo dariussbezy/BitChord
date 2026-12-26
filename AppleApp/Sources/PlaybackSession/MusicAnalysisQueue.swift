@@ -40,7 +40,7 @@ actor MusicAnalysisQueue {
                 guard !Task.isCancelled else { return false }
                 PerformanceSignposts.begin("AnalysisJob", key: key)
                 defer { PerformanceSignposts.end("AnalysisJob", key: key) }
-                return await operation()
+                return await ModelWork.awaiting(operation)
             }
             flight = Flight(id: UUID(), task: task, waiters: [waiter])
             flights[key] = flight
@@ -69,6 +69,34 @@ actor MusicAnalysisQueue {
         flights.removeAll()
         // Keep the tail barrier until the cancelled active session has
         // actually stopped; a new foreground request must not overlap it.
+    }
+}
+
+/// How long the app's models have been running, for the energy report: work that
+/// waits for a cool phone or an open app is not work.
+enum ModelWork {
+    private final class Total: @unchecked Sendable {
+        private let lock = NSLock()
+        private var seconds = 0.0
+        func add(_ more: Double) { lock.withLock { seconds += more } }
+        var value: Double { lock.withLock { seconds } }
+    }
+    private static let lyrics = Total(), songs = Total()
+
+    static var lyricSeconds: Double { lyrics.value }
+    static var songSeconds: Double { songs.value }
+
+    static func timing<T>(lyric: Bool = false, _ work: () throws -> T) rethrows -> T {
+        let began = ProcessInfo.processInfo.systemUptime
+        defer { (lyric ? lyrics : songs).add(ProcessInfo.processInfo.systemUptime - began) }
+        return try work()
+    }
+
+    static func awaiting<T>(_ work: () async -> T) async -> T {
+        let began = ProcessInfo.processInfo.systemUptime
+        let value = await work()
+        songs.add(ProcessInfo.processInfo.systemUptime - began)
+        return value
     }
 }
 

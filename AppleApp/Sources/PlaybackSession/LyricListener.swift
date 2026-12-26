@@ -76,7 +76,7 @@ actor LyricListener {
             heard: Task {
                 guard let audio = await self.audio(
                     from: window * Self.step - Self.context, durationSeconds: durationSeconds, decode: decode
-                ), !Task.isCancelled, !MusicUnderstandingAnalyzer.isBackgrounded else { return nil }
+                ), !Task.isCancelled, await AppInFront.shared.now else { return nil }
                 return self.logits(audio)
             }
         )
@@ -231,34 +231,12 @@ actor LyricListener {
     /// are for whoever is looking. False when the work was given up meanwhile.
     private static func inFront() async -> Bool {
         while !Task.isCancelled {
-            if !MusicUnderstandingAnalyzer.isBackgrounded {
-                guard warm else { break }
-                if await playerShown() { break }
-                try? await Task.sleep(for: .seconds(0.5))
-            } else {
-                await comeBack()
-            }
+            await AppInFront.shared.wait()
+            guard warm, !Task.isCancelled else { break }
+            if await playerShown() { break }
+            try? await Task.sleep(for: .seconds(0.5))
         }
         return !Task.isCancelled
-    }
-
-    /// Until the app is opened again: its words are wanted at once then, not
-    /// when a clock next looks.
-    private static func comeBack() async {
-        #if os(iOS)
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) { return }
-            }
-            group.addTask { try? await Task.sleep(for: .seconds(20)) }
-            await group.next()
-            group.cancelAll()
-        }
-        // The scene says so a moment after the app does.
-        try? await Task.sleep(for: .seconds(0.05))
-        #else
-        try? await Task.sleep(for: .seconds(1))
-        #endif
     }
 
     @MainActor
@@ -434,7 +412,9 @@ actor LyricListener {
                 input.withUnsafeMutableBufferPointer(ofType: Float16.self) { target, _ in
                     for index in audio.indices { target[index] = Float16((audio[index] - mean) * scale) }
                 }
-                let output = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["audio": input]))
+                let output = try ModelWork.timing(lyric: true) {
+                    try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["audio": input]))
+                }
                 guard let logits = output.featureValue(for: "logits")?.multiArrayValue,
                       logits.dataType == .float16, logits.shape.count == 3,
                       logits.shape[1].intValue >= (context + step) * framesPerSecond
@@ -516,6 +496,57 @@ actor LyricListener {
     }
 
     private func release() { model = nil }
+}
+
+/// Whether the app is on screen, for work that waits to be looked at.
+///
+/// Known from the moment the app begins to open, ahead of the scene being ready:
+/// the work used to look a moment too early, take the app for still away, and
+/// then wait for twenty seconds with the lyrics open.
+@MainActor
+final class AppInFront {
+    static let shared = AppInFront()
+
+    private(set) var now = true
+    private var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    private init() {
+        #if os(iOS)
+        now = UIApplication.shared.applicationState != .background
+        // These live as long as the app, so the observers are never removed.
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppInFront.shared.now = false }
+        }
+        for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+            _ = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { AppInFront.shared.opened() }
+            }
+        }
+        #endif
+    }
+
+    private func opened() {
+        now = true
+        let all = waiting.values
+        waiting = [:]
+        for one in all { one.resume() }
+    }
+
+    /// Returns at once with the app open, and otherwise as it opens, or when the
+    /// work was given up.
+    func wait() async {
+        guard !now, !Task.isCancelled else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { one in
+                // Opened or given up on the way here.
+                if now || Task.isCancelled { one.resume() } else { waiting[id] = one }
+            }
+        } onCancel: {
+            Task { @MainActor in self.waiting.removeValue(forKey: id)?.resume() }
+        }
+    }
 }
 
 /// Where the compiled lyric model lives once it has been downloaded, and

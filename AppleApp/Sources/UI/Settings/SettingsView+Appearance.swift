@@ -147,7 +147,7 @@ extension SettingsView {
                  when: syncedLyrics && (lyricsLiveActivity || lyricsIslandProgress)) {
             SettingsToggle(
                 "Hide the Music Player There",
-                detail: "Leaves the island to the lyrics. The Lock Screen, Control Center and headphone buttons lose the player meanwhile.",
+                detail: "Leaves the island to the lyrics while you use other apps. Control Center and the headphone buttons have no player meanwhile, and other apps play over the song.",
                 isOn: Binding(get: { lyricsIslandAlone }, set: { lyricsIslandAlone = $0; controller.audioPolicyChanged() })
             )
         }

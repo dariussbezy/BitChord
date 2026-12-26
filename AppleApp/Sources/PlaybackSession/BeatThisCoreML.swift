@@ -98,7 +98,7 @@ final class BeatThisCoreML: BeatAccelerator, @unchecked Sendable {
         // Its own pool per window. This runs on the planner's thread inside one
         // long synchronous FFI call, so Core ML's autoreleased prediction
         // objects would otherwise live until the whole plan returned.
-        let logits = autoreleasepool { predict(mel) }
+        let logits = autoreleasepool { ModelWork.timing { predict(mel) } }
         lastPrediction = Date()
         scheduleRelease()
         return logits

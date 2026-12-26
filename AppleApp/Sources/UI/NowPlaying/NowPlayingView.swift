@@ -43,7 +43,8 @@ struct NowPlayingView: View {
     #endif
     @State var lyricsControlsOpen = true
     @State var queueControlsOpen = true
-    @State var lyricsControlActivity = 0
+    /// When the controls beside the lyrics were last used.
+    @State var controlsRest = ControlsRest()
     @State var lyricsScrubbing = false
     /// Skips made with the player's own keys, which set their arrows running.
     @State var skipsBack = 0
@@ -178,7 +179,7 @@ struct NowPlayingView: View {
             PlatformSettings.shared.putString(key: "last_player_screen", value: value.persistedValue)
             if value == .lyrics {
                 lyricsControlsOpen = true
-                lyricsControlActivity += 1
+                controlsRest.touch()
             } else if value == .queue {
                 // Every fresh queue visit starts with the lower deck present.
                 queueControlsOpen = true
@@ -191,20 +192,28 @@ struct NowPlayingView: View {
                 queueControlsOpen = false
             }
         }
-        .task(id: lyricsControlActivity) {
-            while pane == .lyrics, lyricsControlsOpen {
-                do {
-                    try await Task.sleep(for: .seconds(5))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled, pane == .lyrics, lyricsControlsOpen else { return }
-                if lyricsScrubbing { continue }
+        // The controls leave the page to the lyrics once they have been left
+        // alone for a while, and only with the song playing.
+        .task(id: [pane == .lyrics, lyricsControlsOpen, controller.isPlaying]) {
+            guard pane == .lyrics, lyricsControlsOpen, controller.isPlaying else { return }
+            controlsRest.touch()
+            while true {
+                do { try await Task.sleep(for: .seconds(max(0.3, controlsRest.left))) } catch { return }
+                if lyricsScrubbing || sheetOpen || controlsRest.held { controlsRest.touch() }
+                guard controlsRest.left <= 0 else { continue }
                 if motionReduced { lyricsControlsOpen = false }
                 else { withAnimation(PlayerMotion.deck) { lyricsControlsOpen = false } }
                 return
             }
         }
+        #if os(iOS)
+        .background { if pane == .lyrics { TouchWatch(rest: controlsRest) } }
+        #endif
+    }
+
+    /// Something the listener opened is over the player.
+    private var sheetOpen: Bool {
+        sheet != nil || showLyricsOffset || showLyricsSources || showSpeedPitch || showMorePopover || mixViewOpen || sharePicking
     }
 
     /// Upstream uses a cropped, pre-blurred cover behind lyrics and queue, and
